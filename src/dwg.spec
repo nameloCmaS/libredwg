@@ -6273,12 +6273,15 @@ DWG_OBJECT (PROXY_OBJECT)
     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
   }
   SINCE (R_2018) {
-    FIELD_BLx (dwg_version, 0);
-    FIELD_BLx (maint_version, 0);
-    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 16) + FIELD_VALUE(dwg_version);
     DXF {
-      FIELD_BLx (version, 95);
+      FIELD_BL (dwg_version, 71);
+      FIELD_BL (maint_version, 97);
+    } else {
+      FIELD_BLx (dwg_version, 0);
+      FIELD_BLx (maint_version, 0);
     }
+    FIELD_VALUE (version)
+        = (FIELD_VALUE (maint_version) << 16) | FIELD_VALUE (dwg_version);
   }
   SINCE (R_2000b)
   {
@@ -6334,7 +6337,13 @@ DWG_OBJECT (PROXY_OBJECT)
         && dat->version < R_2007)
       _nbits = (_nbits + 7) & ~7U;
     LOG_TRACE ("data_numbits: " FORMAT_BL " [ 93]\n", _nbits);
-    bit_write_bits (dat, _data, _nbits);
+#ifdef IS_ENCODER // encode.c's static function
+    if (!_conv && dat->version < R_2007 && dwg->header.from_version >= R_2007
+        && !(dwg->opts & DWG_OPTS_INDXF))
+      encode_proxy_data_pre_r2007 (dat, _data, _nbits);
+    else
+#endif
+      bit_write_bits (dat, _data, _nbits);
     if (_conv)
       free (_data);
   }
@@ -6351,11 +6360,13 @@ DWG_OBJECT (PROXY_OBJECT)
 #ifdef IS_ENCODER
   {
     // the raw data of a r2007+ DWG already holds the string stream and its
-    // footer, also via JSON and our DXF (93). Not so from the DXF of AutoCAD
-    // (161) or across versions.
+    // footer, also via JSON and our DXF (93), and for any r2007+ output:
+    // a*cad's R2013 and R2018 records of the same proxy have the same data,
+    // with no second footer. Not so from the DXF of a*cad (161) or for
+    // pre-r2007 output.
     Bit_Chain *_ostr = str_dat;
     str_dat = (dat->version >= R_2007
-               && ((dwg->header.from_version == dat->version
+               && ((dwg->header.from_version >= R_2007
                     && (!(dwg->opts & DWG_OPTS_INDXF) || _obj->raw_data))
                    // the DXF groups, converted or with their string stream
                    || (_obj->from_dxf
