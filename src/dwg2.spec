@@ -3587,6 +3587,12 @@ DWG_OBJECT_END
         FIELD_VALUE (be_minor) = 29;                                      \
       }                                                                   \
     }                                                                     \
+    /* AutoCAD writes 25/104 when saving a r2007+ drawing as r2000-r2004 */\
+    else if (dat->version < R_2007                                       \
+             && dwg->header.from_version >= R_2007) {                    \
+      FIELD_VALUE (be_major) = 25;                                        \
+      FIELD_VALUE (be_minor) = 104;                                       \
+    }                                                                     \
   }                                                                       \
   FIELD_BL (be_major, 98);                                                \
   FIELD_BL (be_minor, 99);                                                \
@@ -3903,6 +3909,13 @@ DWG_OBJECT (BLOCKSCALEACTION)
   // codes 94-96, 303-305 into conn_pts[2..4]; [0..1] are the two
   // WithBasePt connection points. starting at 0 would overwrite them.
   BlockAction_ConnectionPts (conn_pts, 2, 3, 92, 301);
+#ifndef IS_DXF
+  // AutoCAD has one more byte, 0 in all objects seen, before the strings,
+  // in its R2000 and R2004 files too (the handle stream starts 8 bits
+  // later). AutoCAD rejects a file without it.
+  ENCODER { bit_write_RC (dat, 0); }
+  DECODER { (void)bit_read_RC (dat); }
+#endif
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -3988,8 +4001,14 @@ DWG_ENTITY (PLANESURFACE)
   COMMON_ENTITY_HANDLE_DATA;
 DWG_ENTITY_END
 
+/* AutoCAD writes class_version 3 before R2010 and 4 since (all context \
+   data classes seen in AutoCAD's R2000-R2018 DXF). */                  \
 #define AcDbObjectContextData_fields                                    \
   SUBCLASS (AcDbObjectContextData);                                     \
+  ENCODER {                                                             \
+    if (dat->version < R_2010b && FIELD_VALUE (class_version) > 3)      \
+      FIELD_VALUE (class_version) = 3;                                  \
+  }                                                                     \
   FIELD_BS (class_version, 70);                                         \
   FIELD_B (is_default, 290)
 
