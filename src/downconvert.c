@@ -998,6 +998,41 @@ downconvert_MLEADERSTYLE (Dwg_Object *restrict obj)
   oo->eed[idx].data = NULL;
 }
 
+/* A layer name of r2007+ may start with '*' (the system layer
+ *ADSK_SYSTEM_LIGHTS); a*cad drops it when saving to an older release. */
+void
+downconvert_layer_name (Dwg_Object *restrict obj)
+{
+  Dwg_Object_LAYER *_obj;
+  if (obj->fixedtype != DWG_TYPE_LAYER || !obj->tio.object)
+    return;
+  _obj = obj->tio.object->tio.LAYER;
+  if (bit_empty_T (_obj->name))
+    return;
+  if (T_IS_TU (_obj->name))
+    {
+      BITCODE_TU wname = T_TU (_obj->name);
+      size_t len;
+      if (wname[0] != '*' || !wname[1])
+        return;
+      len = bit_wcs2len (wname);
+      memmove (wname, wname + 1, len * sizeof (*wname)); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
+    }
+  else
+    {
+      char *name = _obj->name->str;
+      size_t len;
+      if (name[0] != '*' || !name[1])
+        return;
+      len = strlen (name);
+      memmove (name, name + 1, len); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
+    }
+  _obj->name->flags = 0; // changed in-place: scan again
+  LOG_TRACE ("LAYER.name: the leading '*' dropped\n");
+}
+
 /* Objects whose format changed in r2010 (VISUALSTYLE, SUN) carry, when
    a*cad saves them to an older release, the ACAD EED
    1000 "AcDbSavedByObjectVersion", 1070 0. */
