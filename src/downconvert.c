@@ -954,21 +954,29 @@ downconvert_layer_name (Dwg_Object *restrict obj)
   if (obj->fixedtype != DWG_TYPE_LAYER || !obj->tio.object)
     return;
   _obj = obj->tio.object->tio.LAYER;
-  if (!_obj->name)
+  if (bit_empty_T (_obj->name))
     return;
-  if (IS_FROM_TU_DWG (obj->parent))
+  if (T_IS_TU (_obj->name))
     {
-      BITCODE_TU wname = (BITCODE_TU)(void *)_obj->name;
+      BITCODE_TU wname = T_TU (_obj->name);
+      size_t len;
       if (wname[0] != '*' || !wname[1])
         return;
-      memmove (wname, wname + 1, bit_wcs2len (wname) * sizeof (*wname));
+      len = bit_wcs2len (wname);
+      memmove (wname, wname + 1, len * sizeof (*wname)); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
     }
   else
     {
-      if (_obj->name[0] != '*' || !_obj->name[1])
+      char *name = _obj->name->str;
+      size_t len;
+      if (name[0] != '*' || !name[1])
         return;
-      memmove (_obj->name, _obj->name + 1, strlen (_obj->name));
+      len = strlen (name);
+      memmove (name, name + 1, len); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
     }
+  _obj->name->flags = 0; // changed in-place: scan again
   LOG_TRACE ("LAYER.name: the leading '*' dropped\n");
 }
 
