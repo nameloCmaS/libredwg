@@ -3918,10 +3918,7 @@ DWG_OBJECT (BLOCKSCALEACTION)
   // codes 94-96, 303-305 into conn_pts[2..4]; [0..1] are the two
   // WithBasePt connection points. starting at 0 would overwrite them.
   BlockAction_ConnectionPts (conn_pts, 2, 3, 92, 301);
-#ifndef IS_DXF
-  ENCODER { bit_write_RC (dat, 0); }
-  DECODER { (void)bit_read_RC (dat); }
-#endif
+  FIELD_RC (scale_type, 0);
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
