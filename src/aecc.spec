@@ -89,7 +89,7 @@ DWG_AEC_CLASS (AECCAlignmentSECriteriaProps)
   FIELD_T (unknown_18, 0);
   FIELD_T (unknown_20, 0);
   FIELD_T (unknown_28, 0);
-  FIELD_T (unknown_30, 0);
+  FIELD_T (cant_pivot_method, 0);
   FIELD_T (unknown_38, 0);
   FIELD_BL (unknown_40, 0);
   FIELD_BL (unknown_44, 0);
@@ -103,8 +103,8 @@ DWG_AEC_CLASS (AECCAlignmentSECriteriaProps)
       if (aecc_version >= 1032)
         {
           FIELD_BL (pivot_method, 0);
-          AEC_SUB (unknown_100, AECCExpressionData);
-          AEC_SUB (unknown_138, AECCExpressionData);
+          AEC_SUB (variant_expression1, AECCExpressionData);
+          AEC_SUB (variant_expression2, AECCExpressionData);
         }
       FIELD_BL (unknown_5c, 0);
       FIELD_BL (unknown_60, 0);
@@ -1645,9 +1645,9 @@ DWG_AEC_CLASS (AECCAssemblyOffsetNode)
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVAEntityImp)
-  FIELD_BL (unknown_30, 0);
-  FIELD_BL (unknown_34, 0);
-  FIELD_BL (unknown_38, 0);
+  FIELD_BL (id, 0);
+  FIELD_BL (prev_id, 0);
+  FIELD_BL (next_id, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVACurveImp)
@@ -1690,9 +1690,9 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCBFVAlignFixedParabolaImp)
   AEC_BASE (AECCBFParabolaImp);
-  FIELD_2RD (unknown_c0, 0);
+  FIELD_2RD (start_point, 0);
   FIELD_2RD (unknown_d0, 0);
-  FIELD_2RD (unknown_e0, 0);
+  FIELD_2RD (end_point, 0);
   FIELD_BD (unknown_f0, 0);
   FIELD_BD (unknown_f8, 0);
   FIELD_B (unknown_100, 0);
@@ -1748,7 +1748,7 @@ DWG_AEC_CLASS (AECCBridgeProjectionInfo)
   FIELD_B (has_label_set, 0);
   if (_obj->has_label_set)
     {
-      FIELD_HANDLE (unknown_48, 4, 0);
+      FIELD_HANDLE (label_set, 4, 0);
     }
 DWG_AEC_CLASS_END
 
@@ -1796,7 +1796,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCSubassemblyPoint)
   AEC_BASE (AECCSubassemblyEnt);
   SUBCLASS (AECCSubassemblyPoint)
-  FIELD_BL (unknown_30, 0);
+  FIELD_BL (automatic_property, 0);
   FIELD_BD (unknown_38, 0);
   FIELD_BD (location, 0);
   FIELD_BD (unknown_48, 0);
@@ -2980,8 +2980,8 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCDbCogoPoint)
   SUBCLASS (AeccDbCogoPoint)
   AECC_VERSION (AECCDbCogoPoint, 1);
-  FIELD_BL (unknown_20, 0);
-  FIELD_B (unknown_24, 0);
+  FIELD_BL (index, 0);
+  FIELD_B (is_nested, 0);
   FIELD_B (has_properties, 0);
   if (_obj->has_properties)
     {
@@ -3700,18 +3700,18 @@ DWG_AEC_CLASS (AECCSiteFace)
   FIELD_HANDLE (parcel, 4, 0);
   FIELD_HANDLE (grading, 4, 0);
   FIELD_BL (unknown_30, 0);
-  FIELD_BL (num_unknown_38, 0);
-  AEC_REPEAT (_obj->num_unknown_38, unknown_38, Dwg_AECCSiteFace_unknown_38, i1)
-      FIELD_BL (unknown_38[i1].unknown_0, 0);
-      FIELD_BL (unknown_38[i1].unknown_4, 0);
-  AEC_END_REPEAT (unknown_38)
+  FIELD_BL (num_contours, 0);
+  AEC_REPEAT (_obj->num_contours, contours, Dwg_AECCSiteFace_contours, i1)
+      FIELD_BL (contours[i1].unknown_0, 0);
+      FIELD_BL (contours[i1].unknown_4, 0);
+  AEC_END_REPEAT (contours)
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCSiteNode)
   SUBCLASS (AECCSiteNode)
   FIELD_BL (unknown_18, 0);
   FIELD_BL (unknown_1c, 0);
-  FIELD_BL (unknown_20, 0);
+  FIELD_BL (sub_entry_data_type, 0);
   if (aecc_version > 360)
     {
       FIELD_BL (unknown_24, 0);
@@ -3755,7 +3755,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCDbFeatureStyle)
   AEC_BASE (AECCDbTreeNode);
   SUBCLASS (AeccDbFeatureStyle)
-  AEC_SUB (unknown_b8, AECCSiteNode);
+  AEC_SUB (site, AECCSiteNode);
   if (aecc_version >= 678)
     {
       FIELD_BL (num_unknown_c0, 0);
@@ -3814,8 +3814,8 @@ DWG_AEC_CLASS (AECCDbFormatManagerObject)
     {
       AEC_SUB (unknown_r1, AECCSmartString);
     }
-  FIELD_RC (unknown_b8, 0);
-  FIELD_T (unknown_c0, 0);
+  FIELD_RC (file_type, 0);
+  FIELD_T (format, 0);
   FIELD_T (unknown_c8, 0);
   FIELD_T (unknown_d0, 0);
   FIELD_T (unknown_d8, 0);
@@ -3851,21 +3851,21 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCDbGradingGroup)
   AEC_BASE (AECCDbTreeNode);
   SUBCLASS (AeccDbGradingGroup)
-  FIELD_HANDLE (unknown_b8, 4, 0);
-  FIELD_BL (num_unknown_c0, 0);
-  HANDLE_VECTOR (unknown_c0, num_unknown_c0, 4, 0);
-  FIELD_B (unknown_d8, 0);
-  if (_obj->unknown_d8)
+  FIELD_HANDLE (owned_site, 4, 0);
+  FIELD_BL (num_gradings, 0);
+  HANDLE_VECTOR (gradings, num_gradings, 4, 0);
+  FIELD_B (is_surface_automatic_created, 0);
+  if (_obj->is_surface_automatic_created)
     {
-      FIELD_HANDLE (unknown_e0, 4, 0);
+      FIELD_HANDLE (surface, 4, 0);
     }
-  FIELD_B (unknown_e8, 0);
-  if (_obj->unknown_e8)
+  FIELD_B (is_volume_base_surface, 0);
+  if (_obj->is_volume_base_surface)
     {
-      FIELD_HANDLE (unknown_f0, 4, 0);
+      FIELD_HANDLE (volume_base_surface, 4, 0);
     }
-  FIELD_BD (unknown_f8, 0);
-  FIELD_BD (unknown_100, 0);
+  FIELD_BD (tesselation_spacing, 0);
+  FIELD_BD (tesselation_angle, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCDbGradingStyle)
@@ -4582,12 +4582,12 @@ DWG_AEC_CLASS (AECCDbMarkerStyle)
   AEC_BASE (AECCDbStyle);
   SUBCLASS (AeccDbMarkerStyle)
   FIELD_HANDLE (block_id, 5, 0);
-  FIELD_BS (unknown_148, 0);
+  FIELD_BS (symbol, 0);
   FIELD_BD (rotation_angle, 0);
   FIELD_BD (size, 0);
   FIELD_RC (scaling_method, 0);
   FIELD_RC (marker_mode, 0);
-  FIELD_BD (unknown_168, 0);
+  FIELD_BD (fixed_scale, 0);
   FIELD_BD (unknown_170, 0);
   FIELD_BD (unknown_178, 0);
   FIELD_RC (orientation_reference, 0);
@@ -4964,7 +4964,7 @@ DWG_AEC_CLASS (AECCDbPartFamilyItem)
   SUBCLASS (AeccDbPartFamilyItem)
   FIELD_T (unknown_d8, 0);
   FIELD_T (unknown_e0, 0);
-  FIELD_BL (unknown_e8, 0);
+  FIELD_BL (type, 0);
   FIELD_T (unknown_f0, 0);
   FIELD_T (unknown_f8, 0);
   FIELD_BL (unknown_100, 0);
@@ -5130,15 +5130,15 @@ DWG_AEC_CLASS (AECCDbPointDescKey2)
   AEC_BASE (AECCDbObject);
   SUBCLASS (AeccDbPointDescKey2)
   FIELD_T (code, 0);
-  AEC_SUB (unknown_48, AECCSmartString);
-  AEC_SUB (unknown_50, AECCSmartString);
+  AEC_SUB (format, AECCSmartString);
+  AEC_SUB (layer, AECCSmartString);
   FIELD_BD (marker_fixed_rotation, 0);
   FIELD_BD (fixed_scale_factor, 0);
   FIELD_BS (marker_rotate_parameter, 0);
   FIELD_BS (scale_parameter, 0);
   FIELD_HANDLE (style, 5, 0);
   FIELD_HANDLE (point_label_style, 5, 0);
-  FIELD_BS (unknown_80, 0);
+  FIELD_BS (applied_flags, 0);
   if (aecc_version >= 929)
     {
       FIELD_BD (label_fixed_rotation, 0);
@@ -5256,7 +5256,7 @@ DWG_AEC_CLASS (AECCDbPointsNode)
       FIELD_BL (marker_rotations[i1].id, 0);
       FIELD_BD (marker_rotations[i1].value, 0);
   AEC_END_REPEAT (marker_rotations)
-  FIELD_HANDLE (unknown_340, 4, 0);
+  FIELD_HANDLE (udp_class_node, 4, 0);
   FIELD_BL (num_double_props, 0);
   AEC_REPEAT (_obj->num_double_props, double_props, Dwg_AECCDbPointsNode_double_props, i1)
       AEC_SUB (double_props[i1].name, AECCSmartString);
@@ -5647,9 +5647,9 @@ DWG_AEC_CLASS (AECCDbRoadwayStyleSet)
   AEC_SUB (unknown_148, AECCDbRoadwayStyleSet_Traits);
   AEC_SUB (unknown_140, AECCDbRoadwayStyleSet_Traits);
   AEC_SUB (unknown_150, AECCDbRoadwayStyleSet_Traits);
-  AEC_SUB (unknown_188, AECCDbRoadwayStyleSet_CustomStyles);
-  AEC_SUB (unknown_170, AECCDbRoadwayStyleSet_CustomStyles);
-  AEC_SUB (unknown_1a0, AECCDbRoadwayStyleSet_CustomStyles);
+  AEC_SUB (custom_point_code, AECCDbRoadwayStyleSet_CustomStyles);
+  AEC_SUB (custom_link_code, AECCDbRoadwayStyleSet_CustomStyles);
+  AEC_SUB (custom_shape_code, AECCDbRoadwayStyleSet_CustomStyles);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCDbSettingsNode)
@@ -6144,7 +6144,7 @@ DWG_AEC_CLASS (AECCDbUserDefinedAttribute)
       FIELD_T (unknown_148, 0);
     }
   FIELD_T (unknown_150, 0);
-  AEC_SUB (unknown_158, AECCSmartString);
+  AEC_SUB (udp_classification_name, AECCSmartString);
   FIELD_BL (unknown_160, 0);
 DWG_AEC_CLASS_END
 
@@ -6155,7 +6155,7 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVAHighLowPointArcImp)
   AEC_BASE (AECCVAEntityImp);
-  FIELD_BL (unknown_54, 0);
+  FIELD_BL (is_crest, 0);
   FIELD_2RD (unknown_58, 0);
   FIELD_BD (unknown_68, 0);
   FIELD_BD (unknown_70, 0);
@@ -6177,7 +6177,7 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVAHighLowPointParabolaImp)
   AEC_BASE (AECCVAEntityImp);
-  FIELD_BL (unknown_54, 0);
+  FIELD_BL (is_crest, 0);
   FIELD_BL (unknown_58, 0);
   FIELD_2RD (unknown_60, 0);
   FIELD_BD (unknown_70, 0);
@@ -7230,8 +7230,8 @@ DWG_AEC_CLASS (AECCImpEnt)
       FIELD_BL (unknown_fc, 0);
       FIELD_TF (unknown_100, 8, 0);
       FIELD_TF (unknown_108, 4, 0);
-      FIELD_BL (unknown_110, 0);
-      FIELD_BL (unknown_114, 0);
+      FIELD_BL (reference_handle_lo, 0);
+      FIELD_BL (reference_handle_hi, 0);
       FIELD_BL (unknown_118, 0);
     }
   FIELD_TF (guid, 16, 0);
@@ -7351,7 +7351,7 @@ DWG_AEC_CLASS (AECCImpAlignment)
   if (!aecc_reference)
     {
       FIELD_T (name, 0);
-      FIELD_BL (unknown_18c, 0);
+      FIELD_BL (station_ref_point_entity_id, 0);
       FIELD_BD (station_ref_point_param, 0);
       FIELD_BD (reference_point_station, 0);
       FIELD_B (unknown_1a0, 0);
@@ -7383,12 +7383,12 @@ DWG_AEC_CLASS (AECCImpAlignment)
       AEC_REPEAT (_obj->num_entities, entities, Dwg_AECCImpAlignment_entities, i1)
           AEC_SUB (entities[i1].entity, AECCAlignmentEntity);
       AEC_END_REPEAT (entities)
-      FIELD_BL (num_unknown_208, 0);
-      HANDLE_VECTOR (unknown_208, num_unknown_208, 4, 0);
-      FIELD_BL (num_unknown_220, 0);
-      HANDLE_VECTOR (unknown_220, num_unknown_220, 4, 0);
-      FIELD_BL (num_unknown_238, 0);
-      HANDLE_VECTOR (unknown_238, num_unknown_238, 4, 0);
+      FIELD_BL (num_v_alignments, 0);
+      HANDLE_VECTOR (v_alignments, num_v_alignments, 4, 0);
+      FIELD_BL (num_graph_profiles, 0);
+      HANDLE_VECTOR (graph_profiles, num_graph_profiles, 4, 0);
+      FIELD_BL (num_s_line_groups, 0);
+      HANDLE_VECTOR (s_line_groups, num_s_line_groups, 4, 0);
       if (aecc_version >= 843)
         {
           FIELD_BL (num_unknown_2d8, 0);
@@ -7554,12 +7554,12 @@ DWG_AEC_CLASS (AECCImpAlignment)
     {
       FIELD_T (name, 0);
       FIELD_B (unknown_188, 0);
-      FIELD_BL (num_unknown_208, 0);
-      HANDLE_VECTOR (unknown_208, num_unknown_208, 4, 0);
-      FIELD_BL (num_unknown_220, 0);
-      HANDLE_VECTOR (unknown_220, num_unknown_220, 4, 0);
-      FIELD_BL (num_unknown_238, 0);
-      HANDLE_VECTOR (unknown_238, num_unknown_238, 4, 0);
+      FIELD_BL (num_v_alignments, 0);
+      HANDLE_VECTOR (v_alignments, num_v_alignments, 4, 0);
+      FIELD_BL (num_graph_profiles, 0);
+      HANDLE_VECTOR (graph_profiles, num_graph_profiles, 4, 0);
+      FIELD_BL (num_s_line_groups, 0);
+      HANDLE_VECTOR (s_line_groups, num_s_line_groups, 4, 0);
       if (aecc_version >= 751)
         {
           if (aecc_version >= 843)
@@ -7866,8 +7866,8 @@ DWG_AEC_CLASS (AECCLabeling)
       FIELD_B (unknown_68, 0);
     }
   FIELD_BL (type, 0);
-  FIELD_BL (num_unknown_70, 0);
-  FIELD_VECTOR (unknown_70, BL, num_unknown_70, 0);
+  FIELD_BL (num_available_props, 0);
+  FIELD_VECTOR (available_props, BL, num_available_props, 0);
   if (aecc_version < 679)
     {
       FIELD_BL (num_components_r1, 0);
@@ -8372,14 +8372,14 @@ DWG_AEC_CLASS (AECCImpFeatureLine)
           FIELD_B (has_projections, 0);
           if (_obj->has_projections)
             {
-              FIELD_BL (num_unknown_178, 0);
-              AEC_REPEAT (_obj->num_unknown_178, unknown_178, Dwg_AECCImpFeatureLine_unknown_178, i1)
-                  AEC_SUB (unknown_178[i1].item, AECCProjectionInfo);
-              AEC_END_REPEAT (unknown_178)
-              FIELD_BL (num_unknown_190, 0);
-              AEC_REPEAT (_obj->num_unknown_190, unknown_190, Dwg_AECCImpFeatureLine_unknown_190, i1)
-                  AEC_SUB (unknown_190[i1].item, AECCProjectionInfo);
-              AEC_END_REPEAT (unknown_190)
+              FIELD_BL (num_graph_profile_projections, 0);
+              AEC_REPEAT (_obj->num_graph_profile_projections, graph_profile_projections, Dwg_AECCImpFeatureLine_graph_profile_projections, i1)
+                  AEC_SUB (graph_profile_projections[i1].item, AECCProjectionInfo);
+              AEC_END_REPEAT (graph_profile_projections)
+              FIELD_BL (num_section_crossings, 0);
+              AEC_REPEAT (_obj->num_section_crossings, section_crossings, Dwg_AECCImpFeatureLine_section_crossings, i1)
+                  AEC_SUB (section_crossings[i1].item, AECCProjectionInfo);
+              AEC_END_REPEAT (section_crossings)
             }
         }
     }
@@ -8437,8 +8437,8 @@ DWG_AEC_CLASS (AECCImpCantDiagram)
   FIELD_HANDLE (graph_style_cant, 5, 0);
   FIELD_3BD (unknown_138, 0);
   FIELD_BL (unknown_150, 0);
-  FIELD_BD (unknown_158, 0);
-  FIELD_BD (unknown_160, 0);
+  FIELD_BD (start_station, 0);
+  FIELD_BD (end_station, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCImpCogoBandLabeling)
@@ -8743,8 +8743,8 @@ DWG_AEC_CLASS (AECCImpFace)
   FIELD_3BD (unknown_130, 0);
   FIELD_3BD (unknown_148, 0);
   FIELD_BL (flags, 0);
-  FIELD_HANDLE (unknown_168, 5, 0);
-  FIELD_HANDLE (unknown_170, 3, 0);
+  FIELD_HANDLE (parcel_node, 5, 0);
+  FIELD_HANDLE (feature_style, 3, 0);
   FIELD_BL (num_vertices, 0);
   AEC_REPEAT (_obj->num_vertices, vertices, Dwg_AECCImpFace_vertices, i1)
       if (aecc_version < 582)
@@ -8769,13 +8769,13 @@ DWG_AEC_CLASS (AECCImpFace)
   FIELD_HANDLE (label_style, 5, 0);
   if ((_obj->flags & 2) != 0)
     {
-      FIELD_BL (num_unknown_1a8, 0);
-      HANDLE_VECTOR (unknown_1a8, num_unknown_1a8, 5, 0);
-      FIELD_BL (num_unknown_1c0, 0);
-      AEC_REPEAT (_obj->num_unknown_1c0, unknown_1c0, Dwg_AECCImpFace_unknown_1c0, i1)
-          FIELD_HANDLE (unknown_1c0[i1].unknown_0, 5, 0);
-          FIELD_BL (unknown_1c0[i1].unknown_8, 0);
-      AEC_END_REPEAT (unknown_1c0)
+      FIELD_BL (num_styles, 0);
+      HANDLE_VECTOR (styles, num_styles, 5, 0);
+      FIELD_BL (num_style_references, 0);
+      AEC_REPEAT (_obj->num_style_references, style_references, Dwg_AECCImpFace_style_references, i1)
+          FIELD_HANDLE (style_references[i1].unknown_0, 5, 0);
+          FIELD_BL (style_references[i1].unknown_8, 0);
+      AEC_END_REPEAT (style_references)
     }
   if (aecc_version >= 582 && aecc_version < 678)
     {
@@ -9306,8 +9306,8 @@ DWG_AEC_CLASS (AECCImpGraphProfile)
     }
   if (aecc_version >= 310)
     {
-      FIELD_BL (num_unknown_338, 0);
-      HANDLE_VECTOR (unknown_338, num_unknown_338, 4, 0);
+      FIELD_BL (num_network_parts, 0);
+      HANDLE_VECTOR (network_parts, num_network_parts, 4, 0);
     }
   if (aecc_version >= 1013)
     {
@@ -9446,7 +9446,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCImpIntersection)
   AEC_BASE (AECCImpIntersectionBase);
   SUBCLASS (AeccImpIntersection)
-  FIELD_HANDLE (unknown_130, 5, 0);
+  FIELD_HANDLE (style, 5, 0);
   FIELD_BL (unknown_138, 0);
   FIELD_BL (unknown_13c, 0);
   FIELD_BL (num_alignments, 0);
@@ -9632,7 +9632,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCImpMatchLineLabeling)
   AEC_BASE (AECCImpAutoFeatureLabeling);
   SUBCLASS (AeccImpMatchLineLabeling)
-  FIELD_BL (unknown_290, 0);
+  FIELD_BL (location, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCImpSection)
@@ -9662,7 +9662,7 @@ DWG_AEC_CLASS (AECCImpSection)
     {
       FIELD_BL (unknown_r1_bl, 0);
     }
-  FIELD_BL (unknown_1b0, 0);
+  FIELD_BL (update_mode, 0);
   if (aecc_version >= 476)
     {
       FIELD_BL (num_profiles, 0);
@@ -10058,7 +10058,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCImpQuantityTakeoffAggregateTable)
   AEC_BASE (AECCImpScheduleTable);
   SUBCLASS (AeccImpQuantityTakeoffAggregateTable)
-  FIELD_HANDLE (unknown_2d0, 5, 0);
+  FIELD_HANDLE (sub_entry_context, 5, 0);
   FIELD_BL (unknown_2d8, 0);
   FIELD_TF (material_list_id, 16, 0);
   FIELD_TF (material_id, 16, 0);
@@ -10129,10 +10129,10 @@ DWG_AEC_CLASS (AECCImpSampleLine)
       FIELD_HANDLE (unknown_r1, 5, 0);
     }
   FIELD_HANDLE (sample_line_group, 5, 0);
-  FIELD_BL (num_unknown_1f8, 0);
-  HANDLE_VECTOR (unknown_1f8, num_unknown_1f8, 4, 0);
-  FIELD_BL (num_unknown_210, 0);
-  HANDLE_VECTOR (unknown_210, num_unknown_210, 4, 0);
+  FIELD_BL (num_sections, 0);
+  HANDLE_VECTOR (sections, num_sections, 4, 0);
+  FIELD_BL (num_graph_cross_sections, 0);
+  HANDLE_VECTOR (graph_cross_sections, num_graph_cross_sections, 4, 0);
   FIELD_B (is_lock_to_station, 0);
   FIELD_BL (unknown_22c, 0);
   FIELD_BL (unknown_230, 0);
@@ -10217,8 +10217,8 @@ DWG_AEC_CLASS (AECCSectionViewGroup)
   FIELD_3BD (unknown_20, 0);
   FIELD_3BD (unknown_38, 0);
   FIELD_3BD (unknown_50, 0);
-  FIELD_BL (num_unknown_68, 0);
-  HANDLE_VECTOR (unknown_68, num_unknown_68, 4, 0);
+  FIELD_BL (num_sheets, 0);
+  HANDLE_VECTOR (sheets, num_sheets, 4, 0);
   FIELD_HANDLE (sample_line_group_style_id, 5, 0);
   if (aecc_version >= 678)
     {
@@ -10389,8 +10389,8 @@ DWG_AEC_CLASS (AECCImpSampleLineGroup)
   SUBCLASS (AeccImpSampleLineGroup)
   FIELD_HANDLE (alignment, 5, 0);
   FIELD_HANDLE (unknown_1a8, 5, 0);
-  FIELD_BL (num_unknown_1b0, 0);
-  HANDLE_VECTOR (unknown_1b0, num_unknown_1b0, 4, 0);
+  FIELD_BL (num_sample_lines, 0);
+  HANDLE_VECTOR (sample_lines, num_sample_lines, 4, 0);
   FIELD_BL (num_sample_sources, 0);
   AEC_REPEAT (_obj->num_sample_sources, sample_sources, Dwg_AECCImpSampleLineGroup_sample_sources, i1)
       AEC_SUB (sample_sources[i1].source, AECCSamplingSource);
@@ -10715,7 +10715,7 @@ DWG_AEC_CLASS (AECCImpSpanningPipeProfileLabel)
   else
     {
       AEC_SUB (graph_xref, AECCXRefHeader);
-      AEC_SUB (unknown_318, AECCSmartReferenceArray);
+      AEC_SUB (item_contexts, AECCSmartReferenceArray);
       AEC_SUB (unknown_330, AECCSmartReferenceArray);
       FIELD_B (unknown_348, 0);
     }
@@ -10883,8 +10883,8 @@ DWG_AEC_CLASS (AECCImpSuperelevationDiagram)
       AEC_SUB (invisible_components[i1].component, AECCAlignmentCrossSlope);
   AEC_END_REPEAT (invisible_components)
   FIELD_BL (unknown_150, 0);
-  FIELD_BD (unknown_158, 0);
-  FIELD_BD (unknown_160, 0);
+  FIELD_BD (start_station, 0);
+  FIELD_BD (end_station, 0);
   FIELD_BL (num_lanes, 0);
   AEC_REPEAT (_obj->num_lanes, lanes, Dwg_AECCImpSuperelevationDiagram_lanes, i1)
       AEC_SUB (lanes[i1].cross_slope, AECCAlignmentCrossSlope);
@@ -11152,7 +11152,7 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCSurfaceDefPointFile)
   AEC_BASE (AECCSurfaceDefFile);
   SUBCLASS (AECCSurfaceDefPointFile)
-  FIELD_HANDLE (unknown_48, 5, 0);
+  FIELD_HANDLE (points, 5, 0);
   FIELD_B (unknown_50, 0);
   FIELD_B (unknown_51, 0);
   FIELD_B (unknown_52, 0);
@@ -11481,21 +11481,21 @@ DWG_AEC_CLASS (AECCSurfaceAnalysisNode)
   FIELD_CMC (major_color, 0);
   FIELD_BD (min_value, 0);
   FIELD_BD (max_value, 0);
-  FIELD_BD (unknown_48, 0);
-  FIELD_BD (unknown_50, 0);
-  FIELD_2RD (unknown_58, 0);
-  FIELD_2RD (unknown_68, 0);
+  FIELD_BD (min_aux_value, 0);
+  FIELD_BD (max_aux_value, 0);
+  FIELD_2RD (min_point, 0);
+  FIELD_2RD (max_point, 0);
   FIELD_BL (unknown_78, 0);
   FIELD_BL (unknown_7c, 0);
   FIELD_BD (unknown_80, 0);
-  FIELD_HANDLE (unknown_88, 5, 0);
-  FIELD_HANDLE (unknown_90, 5, 0);
+  FIELD_HANDLE (minor_linetype, 5, 0);
+  FIELD_HANDLE (major_linetype, 5, 0);
   FIELD_CMC (minor_color, 0);
   FIELD_CMC (unknown_b8, 0);
   FIELD_T (unknown_d8, 0);
   FIELD_BS (unknown_e0, 0);
-  FIELD_BS (unknown_e4, 0);
-  FIELD_BS (unknown_e8, 0);
+  FIELD_BS (minor_line_weight, 0);
+  FIELD_BS (major_line_weight, 0);
   FIELD_BL (unknown_ec, 0);
   FIELD_T (unknown_f0, 0);
   FIELD_BL (num_unknown_f8, 0);
@@ -11710,8 +11710,8 @@ DWG_AEC_CLASS (AECCImpSurface)
   AEC_END_REPEAT (watersheds)
   FIELD_B (is_auto_rebuild, 0);
   FIELD_BL (filter, 0);
-  FIELD_BL (num_unknown_2e8, 0);
-  HANDLE_VECTOR (unknown_2e8, num_unknown_2e8, 5, 0);
+  FIELD_BL (num_mask_reactors, 0);
+  HANDLE_VECTOR (mask_reactors, num_mask_reactors, 5, 0);
   if (aecc_version > 360 && aecc_version < 582)
     {
       FIELD_HANDLE (unknown_r1, 5, 0);
@@ -12044,8 +12044,8 @@ DWG_AEC_CLASS (AECCImpSvNetwork)
       AEC_END_REPEAT (descriptions)
       FIELD_BL (num_control_point_indices, 0);
       FIELD_VECTOR (control_point_indices, BL, num_control_point_indices, 0);
-      FIELD_BL (num_unknown_1c8, 0);
-      FIELD_VECTOR (unknown_1c8, BL, num_unknown_1c8, 0);
+      FIELD_BL (num_unk_control_points, 0);
+      FIELD_VECTOR (unk_control_points, BL, num_unk_control_points, 0);
       FIELD_BL (num_non_control_point_indices, 0);
       FIELD_VECTOR (non_control_point_indices, BL, num_non_control_point_indices, 0);
       FIELD_BL (num_sideshot_point_indices, 0);
@@ -12139,8 +12139,8 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVATangent2PtImp)
   AEC_BASE (AECCVAEntityImp);
-  FIELD_2RD (unknown_58, 0);
-  FIELD_2RD (unknown_68, 0);
+  FIELD_2RD (start_point, 0);
+  FIELD_2RD (end_point, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVATangentThrPtImp)
@@ -12188,7 +12188,7 @@ DWG_AEC_CLASS (AECCVACurveFreeBaseImp)
     {
       if (aecc_version >= 482)
         {
-          FIELD_BL (unknown_98, 0);
+          FIELD_BL (is_crest, 0);
         }
       FIELD_BD (unknown_58, 0);
       FIELD_BD (unknown_60, 0);
@@ -12206,9 +12206,9 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVACurve3PtImp)
   AEC_BASE (AECCVACurveImp);
-  FIELD_2RD (unknown_90, 0);
+  FIELD_2RD (start_point, 0);
   FIELD_2RD (unknown_a0, 0);
-  FIELD_2RD (unknown_b0, 0);
+  FIELD_2RD (end_point, 0);
   FIELD_BD (unknown_58, 0);
   FIELD_BD (unknown_60, 0);
   AEC_SUB (unknown_68, AECCVACurveImp_Curve2009Data);
@@ -12216,8 +12216,8 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVACurve2PtGradeImp)
   AEC_BASE (AECCVACurveImp);
-  FIELD_2RD (unknown_90, 0);
-  FIELD_2RD (unknown_a0, 0);
+  FIELD_2RD (start_point, 0);
+  FIELD_2RD (end_point, 0);
   FIELD_BL (unknown_b0, 0);
   FIELD_BD (unknown_b8, 0);
   FIELD_BD (unknown_58, 0);
@@ -12227,9 +12227,9 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVACurve2PtParImp)
   AEC_BASE (AECCVACurveImp);
-  FIELD_2RD (unknown_90, 0);
-  FIELD_2RD (unknown_a0, 0);
-  FIELD_BL (unknown_b0, 0);
+  FIELD_2RD (start_point, 0);
+  FIELD_2RD (end_point, 0);
+  FIELD_BL (is_crest, 0);
   FIELD_BL (unknown_b4, 0);
   FIELD_BD (unknown_b8, 0);
   FIELD_BD (unknown_58, 0);
@@ -12266,8 +12266,8 @@ DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCVAUnkEntityImp)
   AEC_BASE (AECCVAEntityImp);
-  FIELD_2RD (unknown_58, 0);
-  FIELD_2RD (unknown_68, 0);
+  FIELD_2RD (start_point, 0);
+  FIELD_2RD (end_point, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECCImpVAlignment_Entity)
@@ -12376,25 +12376,25 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCImpVAlignment)
   AEC_BASE (AECCImpFeature);
   SUBCLASS (AeccImpVAlignment)
-  FIELD_HANDLE (unknown_2d8, 5, 0);
+  FIELD_HANDLE (v_alignment_style, 5, 0);
   if (!aecc_reference)
     {
       FIELD_BL (profile_type, 0);
-      FIELD_T (unknown_2e8, 0);
-      FIELD_HANDLE (unknown_2f0, 5, 0);
+      FIELD_T (v_alignment_name, 0);
+      FIELD_HANDLE (base_alignment, 5, 0);
       FIELD_T (unknown_2f8, 0);
-      FIELD_BD (unknown_300, 0);
-      FIELD_BD (unknown_308, 0);
+      FIELD_BD (start_offset, 0);
+      FIELD_BD (end_offset, 0);
       FIELD_BD (unknown_310, 0);
-      FIELD_BD (unknown_318, 0);
+      FIELD_BD (sample_offset, 0);
       FIELD_BD (unknown_320, 0);
       if (aecc_version >= 1214)
         {
           FIELD_BD (unknown_548, 0);
         }
       FIELD_B (unknown_328, 0);
-      FIELD_HANDLE (unknown_330, 4, 0);
-      FIELD_BL (unknown_160, 0);
+      FIELD_HANDLE (base_surface, 4, 0);
+      FIELD_BL (start_entity_id, 0);
       if (aecc_version >= 678)
         {
           FIELD_B (unknown_380, 0);
@@ -12443,8 +12443,8 @@ DWG_AEC_CLASS (AECCImpVAlignment)
     }
   else
     {
-      FIELD_T (unknown_2e8_ref, 0);
-      FIELD_HANDLE (unknown_2f0_ref, 5, 0);
+      FIELD_T (v_alignment_name_ref, 0);
+      FIELD_HANDLE (base_alignment_ref, 5, 0);
     }
   if (aecc_version >= 751)
     {
@@ -12635,10 +12635,10 @@ DWG_AEC_CLASS_END
 DWG_AEC_CLASS (AECCImpViewFrameGroup)
   AEC_BASE (AECCImpGeo);
   SUBCLASS (AeccImpViewFrameGroup)
-  FIELD_BL (num_unknown_1a0, 0);
-  HANDLE_VECTOR (unknown_1a0, num_unknown_1a0, 4, 0);
-  FIELD_BL (num_unknown_1b8, 0);
-  HANDLE_VECTOR (unknown_1b8, num_unknown_1b8, 4, 0);
+  FIELD_BL (num_view_frames, 0);
+  HANDLE_VECTOR (view_frames, num_view_frames, 4, 0);
+  FIELD_BL (num_match_lines, 0);
+  HANDLE_VECTOR (match_lines, num_match_lines, 4, 0);
   FIELD_BD (unknown_1d0, 0);
   FIELD_BD (unknown_1d8, 0);
   FIELD_HANDLE (alignment, 4, 0);

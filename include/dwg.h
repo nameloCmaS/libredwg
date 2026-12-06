@@ -505,6 +505,12 @@ typedef enum DWG_OBJECT_TYPE
   DWG_TYPE_ACDMVWEDSPLINE,
   DWG_TYPE_ACDSSCHEMA,
   DWG_TYPE_ACIDBLOCKREFERENCE,
+  DWG_TYPE_ACIDCOMPLEXENTITY,
+  DWG_TYPE_ACIDINTERNALVERSION,
+  DWG_TYPE_ACIDMAPPINGS,
+  DWG_TYPE_ACIDOBJECTTONOTIFY,
+  DWG_TYPE_ACIDSTREAM,
+  DWG_TYPE_ACIDVERSION,
   DWG_TYPE_ACMECOMMANDHISTORY,
   DWG_TYPE_ACMESCOPE,
   DWG_TYPE_ACMESTATEMGR,
@@ -3017,8 +3023,9 @@ typedef struct _dwg_entity_INSERT
   BITCODE_RD  col_spacing;
   BITCODE_RD  row_spacing;
   BITCODE_TV  block_name; /* pre-R2.0 */
+  BITCODE_H   viewport;   /* only with an ACIDBLOCKREFERENCE */
 } Dwg_Entity_INSERT;
-/* Inventor's AcIdBlockReference. Same layout as INSERT */
+/* Inventor's AcIdBlockReference. An INSERT with the viewport of its view */
 typedef struct _dwg_entity_INSERT Dwg_Entity_ACIDBLOCKREFERENCE;
 
 /**
@@ -4788,7 +4795,25 @@ typedef struct _dwg_entity_HATCH
   //BITCODE_H* boundary_handles;
 } Dwg_Entity_HATCH;
 
-// derived from Hatch
+/* A polyline loop of a MPOLYGON. The closing point is not stored. */
+typedef struct _dwg_MPOLYGON_Vertex
+{
+  struct _dwg_MPOLYGON_Loop *parent;
+  BITCODE_2RD point; /*!< DXF 10 */
+  BITCODE_BD bulge;  /*!< DXF 42 */
+} Dwg_MPOLYGON_Vertex;
+
+typedef struct _dwg_MPOLYGON_Loop
+{
+  struct _dwg_entity_MPOLYGON *parent;
+  BITCODE_B closed;         /*!< DXF 73 */
+  BITCODE_B unknown_b74;    /*!< DXF 74, degenerate loops only */
+  BITCODE_B bulges_present; /*!< DXF 72 */
+  BITCODE_BL num_verts;     /*!< DXF 93 */
+  Dwg_MPOLYGON_Vertex *verts;
+} Dwg_MPOLYGON_Loop;
+
+// with an embedded Hatch: the first fields as there
 typedef struct _dwg_entity_MPOLYGON
 {
   struct _dwg_object_entity *parent;
@@ -4803,14 +4828,13 @@ typedef struct _dwg_entity_MPOLYGON
   Dwg_HATCH_Color* colors;
   BITCODE_T gradient_name; /* 1: SPHERICAL, 2: HEMISPHERICAL, 3: CURVED, 4: LINEAR, 5: CYLINDER */
 
+  BITCODE_BS class_version; /* DXF 70 */
   BITCODE_BD elevation;
   BITCODE_BE extrusion;
   BITCODE_T name;
-  BITCODE_B is_solid_fill;
-  BITCODE_B is_associative;
-  BITCODE_BL num_paths;
-  Dwg_HATCH_Path* paths; // also named loop
-  BITCODE_BS style;
+  BITCODE_B is_solid_fill;  /* DXF 71 */
+  BITCODE_BL num_loops;     /* DXF 91, of the hatch */
+  Dwg_MPOLYGON_Loop *loops;
   BITCODE_BS pattern_type;
   BITCODE_BD angle;
   BITCODE_BD scale_spacing;
@@ -4818,11 +4842,10 @@ typedef struct _dwg_entity_MPOLYGON
   BITCODE_BS num_deflines;
   Dwg_HATCH_DefLine * deflines;
 
-  BITCODE_CMC hatch_color; /* DXF 62 */
-  BITCODE_2RD x_dir;  /* DXF 11 (ocs) */
-  BITCODE_BL num_boundary_handles; /* DXF 99 */
-  //BITCODE_H* boundary_handles;
-
+  BITCODE_CMC pattern_color; /* DXF 63 */
+  BITCODE_2RD offset_vector; /* DXF 11 */
+  BITCODE_BL num_degenerate_loops; /* DXF 99 */
+  Dwg_MPOLYGON_Loop *degenerate_loops; /* not in the hatch */
 } Dwg_Entity_MPOLYGON;
 
 /**
@@ -6572,40 +6595,60 @@ typedef struct _dwg_entity_GEOPOSITIONMARKER
 } Dwg_Entity_GEOPOSITIONMARKER;
 
 /**
- Object GEOMAPIMAGE (varies), LiveMap image overlay.
- yet unsorted, and unused.
+ Entity GEOMAPIMAGE (varies), LiveMap image overlay.
+ A raster image, with the map data of AcDbGeoMap.
 */
-typedef struct _dwg_object_GEOMAPIMAGE
+typedef struct _dwg_entity_GEOMAPIMAGE
 {
-  struct _dwg_object_object *parent;
-  BITCODE_BL class_version; // 90
-  BITCODE_3BD pt0; // 10
-  BITCODE_2RD image_size; // 13
-  BITCODE_BS display_props; // 70
-  BITCODE_B clipping; // 280 i.e. clipping_enabled
-  BITCODE_RC brightness; // 281
-  BITCODE_RC contrast; // 282
-  BITCODE_RC fade; // 283
-  BITCODE_BD rotation;
-  //?
-  //BITCODE_3BD origin;
-  BITCODE_BD image_width;
-  BITCODE_BD image_height;
-  BITCODE_T name;
-  BITCODE_BD image_file;
-  BITCODE_BD image_visibility;
-  BITCODE_BS transparency;
-  BITCODE_BD height;
-  BITCODE_BD width;
-  BITCODE_B show_rotation;
-  BITCODE_BD scale_factor;
-  BITCODE_BS geoimage_brightness;
-  BITCODE_BS geoimage_contrast;
-  BITCODE_BS geoimage_fade;
-  BITCODE_BS geoimage_position;
-  BITCODE_BS geoimage_width;
-  BITCODE_BS geoimage_height;
-} Dwg_Object_GEOMAPIMAGE;
+  struct _dwg_object_entity *parent;
+  // AcDbRasterImage, as IMAGE. Not in the DXF
+  BITCODE_BL class_version;
+  BITCODE_3BD pt0;
+  BITCODE_3BD uvec;
+  BITCODE_3BD vvec;
+  BITCODE_2RD image_size;
+  BITCODE_BS display_props;
+  BITCODE_B clipping;
+  BITCODE_RC brightness;
+  BITCODE_RC contrast;
+  BITCODE_RC fade;
+  BITCODE_B clip_mode;
+  BITCODE_BS clip_boundary_type; // 1 rect, 2 polygon
+  BITCODE_BL num_clip_verts;
+  BITCODE_2RD *clip_verts;
+  BITCODE_H imagedef;
+  BITCODE_H imagedefreactor;
+  // AcDbGeoMap
+  BITCODE_BS geomap_class_version;  /*!< DXF 70 */
+  BITCODE_H viewport;               /*!< DXF 330 */
+  BITCODE_3BD image_bottom_left_pt; /*!< DXF 10 */
+  BITCODE_3BD attribution_pt;       /*!< DXF 10 */
+  BITCODE_BD image_width;           /*!< DXF 40 */
+  BITCODE_BD image_height;          /*!< DXF 40 */
+  BITCODE_RC lod;                   /*!< DXF 280 */
+  BITCODE_RC resolution;            /*!< DXF 280 */
+  BITCODE_RC map_type;              /*!< DXF 280 */
+  BITCODE_3BD u_pixel;              /*!< DXF 10 */
+  BITCODE_3BD v_pixel;              /*!< DXF 10 */
+  BITCODE_RC geoimage_brightness;   /*!< DXF 280 */
+  BITCODE_RC geoimage_contrast;     /*!< DXF 280 */
+  BITCODE_RC geoimage_fade;         /*!< DXF 280 */
+  BITCODE_B is_out_of_date;         /*!< DXF 290 */
+  BITCODE_BL image_pixel_width;     /*!< DXF 90 */
+  BITCODE_BL image_pixel_height;    /*!< DXF 90 */
+  BITCODE_BL image_data_size;       /* computed: width * height * 4 */
+  BITCODE_TF image_data;            /*!< DXF 310, BGRA */
+  BITCODE_BL num_vertices;
+  BITCODE_3BD *vertices;            /* the 4 corners */
+  BITCODE_BL num_attribution_strings; /*!< DXF 90 */
+  BITCODE_T *attribution_strings;   /*!< DXF 1 */
+  BITCODE_CMC attribution_color;    /*!< DXF 63 */
+  BITCODE_BD attribution_text_size; /*!< DXF 40 */
+  BITCODE_BS geomap_clip_boundary_type; /*!< DXF 71, 1 rect, 2 polygon */
+  BITCODE_BL num_geomap_clip_verts; /*!< DXF 91 */
+  BITCODE_2RD *geomap_clip_verts;   /*!< DXF 14 */
+  BITCODE_H geomap_imagedef;        /* hard owner */
+} Dwg_Entity_GEOMAPIMAGE;
 
 /**
  Entity HELIX (varies) UNSTABLE
@@ -6741,7 +6784,7 @@ typedef struct _dwg_entity_LOFTEDSURFACE
   BITCODE_BD* loft_entity_transmatrix; /*!< DXF 40: 16x BD */
   BITCODE_BS num_cross_sections;
   BITCODE_BS num_guide_curves;
-  BITCODE_B unknown_b1;
+  BITCODE_B has_path_entity;
   BITCODE_BD start_draft_angle;     /*!< DXF 41 */
   BITCODE_BD end_draft_angle;       /*!< DXF 42 */
   BITCODE_BD start_draft_magnitude; /*!< DXF 43 */
@@ -6827,6 +6870,30 @@ typedef struct _dwg_MESH_edge
   BITCODE_BL idxto; // index to
 } Dwg_MESH_edge;
 
+/* One overridden property of a face, edge or vertex of a MESH */
+typedef struct _dwg_MESH_subent_prop
+{
+  struct _dwg_MESH_subent_override *parent;
+  BITCODE_BL type;      /*!< DXF 90: 0 color, 1 material, 2 value, 3 mapper */
+  BITCODE_CMC color;    /*!< DXF 62, type 0 */
+  BITCODE_H material;   /*!< DXF 330, type 1 */
+  BITCODE_BL value;     /*!< DXF 90, type 2 */
+  /* type 3, the material mapper. Not in the DXF */
+  BITCODE_BS mapper_projection;
+  BITCODE_BS mapper_autotransform;
+  BITCODE_BS mapper_u_tiling;
+  BITCODE_BS mapper_v_tiling;
+  BITCODE_BD *mapper_transmatrix; /*!< 16x BD */
+} Dwg_MESH_subent_prop;
+
+typedef struct _dwg_MESH_subent_override
+{
+  struct _dwg_entity_MESH *parent;
+  BITCODE_BL subent;    /*!< DXF 91: the subent type | index << 3 */
+  BITCODE_BL num_props; /*!< DXF 92 */
+  Dwg_MESH_subent_prop *props;
+} Dwg_MESH_subent_override;
+
 typedef struct _dwg_entity_MESH
 {
   struct _dwg_object_entity *parent;
@@ -6842,8 +6909,8 @@ typedef struct _dwg_entity_MESH
   Dwg_MESH_edge* edges;   	/*!< DXF 90 */
   BITCODE_BL num_crease;  	/*!< DXF 95 (19) */
   BITCODE_BD* crease;   	/*!< DXF 140 */
-  BITCODE_B unknown_b1;
-  BITCODE_B unknown_b2;
+  BITCODE_BL num_subent_overrides; /*!< DXF 90 */
+  Dwg_MESH_subent_override *subent_overrides;
 } Dwg_Entity_MESH;
 
 /**
@@ -7403,17 +7470,17 @@ typedef struct _dwg_object_ASSOCPERSSUBENTMANAGER
 {
   struct _dwg_object_object *parent;
   BITCODE_BL class_version; /*!< DXF 90 1 or r2013+ 2 */
-  BITCODE_BL unknown_3;     /*!< DXF 90 always 3 */
+  BITCODE_BL naming_version;     /*!< DXF 90 always 3 */
   BITCODE_BL unknown_0;     /*!< DXF 90 always 0 */
   BITCODE_BL unknown_2;     /*!< DXF 90 always 2 */
   BITCODE_BL unknown_bl1;    /*!< DXF 90, numassocsteps? */
-  BITCODE_BL unknown_bl2;    /*!< DXF 90, numassocsubents? */
+  BITCODE_BL num_records;    /*!< DXF 90, numassocsubents? */
   BITCODE_BL num_steps;      /*!< DXF 90 */
   BITCODE_BL *steps;         /*!< DXF 90 */
   BITCODE_BL num_subents;    /*!< DXF 90 */
   BITCODE_BL *subents;       /*!< DXF 90 */
-  BITCODE_BL unknown_bl3;    /*!< DXF 90, class_version >= 2 */
-  BITCODE_B unknown_b4;      /*!< DXF 290, class_version >= 2 */
+  BITCODE_BL num_used_ids;    /*!< DXF 90, class_version >= 2 */
+  BITCODE_B is_created_in_hammer_beta2;      /*!< DXF 290, class_version >= 2 */
 } Dwg_Object_ASSOCPERSSUBENTMANAGER;
 
 
@@ -7614,7 +7681,7 @@ typedef struct _dwg_object_ASSOCRESTOREENTITYSTATEACTIONBODY
   ASSOCACTIONBODY_fields;
   /* AcDbAssocRestoreEntityStateActionBody */
   BITCODE_BL class_version;
-  BITCODE_H entity;
+  BITCODE_H backup_entity;
 } Dwg_Object_ASSOCRESTOREENTITYSTATEACTIONBODY;
 
 /* AcDbAssocSurfaceActionBody */
@@ -7623,16 +7690,21 @@ typedef struct _dwg_ASSOCSURFACEACTIONBODY
   struct _dwg_object_object *parent;
   BITCODE_BL version;		/*!< DXF 90 */
   BITCODE_B  is_semi_assoc;	/*!< DXF 290 */
-  BITCODE_BL l2;		/*!< DXF 90 */
-  BITCODE_B  is_semi_ovr;	/*!< DXF 290 is_semi_associativity_satisfied_override */
-  BITCODE_BS grip_status;	/*!< DXF 70 */
+  BITCODE_BL action_step_id; /*!< DXF 90 */
+  BITCODE_B  has_transform_after_initial_creation; /*!< DXF 290 */
+  BITCODE_BD *transform_after_initial_creation; /*!< DXF 40, 16x BD */
+  BITCODE_BS previous_evaluation_status; /*!< DXF 70 */
   BITCODE_H  assocdep;		/* ASSOCDEPENDENCY */
 } Dwg_ASSOCSURFACEACTIONBODY;
 
-#define ASSOCPATHBASEDSURFACEACTIONBODY_fields \
+/* The fillet and the offset surface have no path */
+#define ASSOCSURFACEACTIONBODY_fields          \
   ASSOCACTIONBODY_fields;                      \
   Dwg_ASSOCPARAMBASEDACTIONBODY pab;           \
-  Dwg_ASSOCSURFACEACTIONBODY sab;              \
+  Dwg_ASSOCSURFACEACTIONBODY sab
+
+#define ASSOCPATHBASEDSURFACEACTIONBODY_fields \
+  ASSOCSURFACEACTIONBODY_fields;               \
   /* AcDbAssocPathBasedSurfaceActionBody */    \
   BITCODE_BL pbsab_status /*!< DXF 90 */
 
@@ -7680,10 +7752,10 @@ typedef struct _dwg_object_ASSOCNETWORKSURFACEACTIONBODY
 typedef struct _dwg_object_ASSOCOFFSETSURFACEACTIONBODY
 {
   struct _dwg_object_object *parent;
-  ASSOCPATHBASEDSURFACEACTIONBODY_fields;
+  ASSOCSURFACEACTIONBODY_fields;
   // AcDbAssocOffsetSurfaceActionBody
   BITCODE_BL class_version;       /*!< DXF 90  */
-  BITCODE_B  b1;       /*!< DXF 290  */
+  BITCODE_B  repair;       /*!< DXF 290  */
 } Dwg_Object_ASSOCOFFSETSURFACEACTIONBODY;
 
 typedef struct _dwg_object_ASSOCREVOLVEDSURFACEACTIONBODY
@@ -7692,6 +7764,7 @@ typedef struct _dwg_object_ASSOCREVOLVEDSURFACEACTIONBODY
   ASSOCPATHBASEDSURFACEACTIONBODY_fields;
   // AcDbAssocRevolvedSurfaceActionBody
   BITCODE_BL class_version;       /*!< DXF 90  */
+  BITCODE_B reverse_axis;         /*!< DXF 290 */
 } Dwg_Object_ASSOCREVOLVEDSURFACEACTIONBODY;
 
 typedef struct _dwg_object_ASSOCSWEPTSURFACEACTIONBODY
@@ -7702,16 +7775,31 @@ typedef struct _dwg_object_ASSOCSWEPTSURFACEACTIONBODY
   BITCODE_BL class_version;       /*!< DXF 90  */
 } Dwg_Object_ASSOCSWEPTSURFACEACTIONBODY;
 
+/* AcDbAssocEdgeFilletChamferActionBody: the radius, or the base and the
+   other distance are the value params of the pab */
+#define ASSOCEDGEFILLETCHAMFERACTIONBODY_fields                               \
+  ASSOCPATHBASEDSURFACEACTIONBODY_fields;                                     \
+  BITCODE_BS class_version;         /*!< DXF 90, 1 */                         \
+  BITCODE_B has_base_face;          /*!< DXF 290 */                           \
+  ASSOCPERSSUBENTID_fields;         /* the base face, with has_base_face */   \
+  /* per input edge */                                                        \
+  BITCODE_BL num_handle_points;     /*!< DXF 90 */                            \
+  BITCODE_3DPOINT *handle_points;   /*!< DXF 10 */                            \
+  BITCODE_BL num_handle_vectors1;   /*!< DXF 90 */                            \
+  BITCODE_3DPOINT *handle_vectors1; /*!< DXF 10 */                            \
+  BITCODE_BL num_handle_vectors2;   /*!< DXF 90 */                            \
+  BITCODE_3DPOINT *handle_vectors2  /*!< DXF 10 */
+
 typedef struct _dwg_object_ASSOCEDGECHAMFERACTIONBODY
 {
   struct _dwg_object_object *parent;
-  ASSOCPATHBASEDSURFACEACTIONBODY_fields;
+  ASSOCEDGEFILLETCHAMFERACTIONBODY_fields;
 } Dwg_Object_ASSOCEDGECHAMFERACTIONBODY;
 
 typedef struct _dwg_object_ASSOCEDGEFILLETACTIONBODY
 {
   struct _dwg_object_object *parent;
-  ASSOCPATHBASEDSURFACEACTIONBODY_fields;
+  ASSOCEDGEFILLETCHAMFERACTIONBODY_fields;
 } Dwg_Object_ASSOCEDGEFILLETACTIONBODY;
 
 typedef struct _dwg_object_ASSOCTRIMSURFACEACTIONBODY
@@ -7720,8 +7808,8 @@ typedef struct _dwg_object_ASSOCTRIMSURFACEACTIONBODY
   ASSOCPATHBASEDSURFACEACTIONBODY_fields;
   // AcDbAssocTrimSurfaceActionBody
   BITCODE_BL class_version;     /*!< DXF 90  */
-  BITCODE_B b1;			/*!< DXF 290 */
-  BITCODE_B b2;			/*!< DXF 290 */
+  BITCODE_B auto_extend;	/*!< DXF 290 */
+  BITCODE_B untrimmed;		/*!< DXF 290 */
   BITCODE_BD distance;		/*!< DXF 40  */
 } Dwg_Object_ASSOCTRIMSURFACEACTIONBODY;
 
@@ -7731,24 +7819,26 @@ typedef struct _dwg_object_ASSOCBLENDSURFACEACTIONBODY
   ASSOCPATHBASEDSURFACEACTIONBODY_fields;
   // AcDbAssocBlendSurfaceActionBody
   BITCODE_BL class_version;     /*!< DXF 90  */
-  BITCODE_B b1;			/*!< DXF 290 */
+  BITCODE_B simplify;		/*!< DXF 290 */
   BITCODE_B b2;			/*!< DXF 291 */
-  BITCODE_B b3;			/*!< DXF 292 */
-  BITCODE_B b4;			/*!< DXF 293 */
-  BITCODE_B b5;			/*!< DXF 294 */
-  BITCODE_BS blend_options;	/*!< DXF 72  */
-  BITCODE_BS bs2;		/*!< DXF 73  */
+  BITCODE_B solid;		/*!< DXF 292 */
+  BITCODE_B has_coplanar_point;	/*!< DXF 293 */
+  BITCODE_B has_coplanar_direction; /*!< DXF 294 */
+  BITCODE_BS quality;		/*!< DXF 72  */
+  BITCODE_BS drive_mode;	/*!< DXF 73  */
+  BITCODE_3BD coplanar_point;	/*!< DXF 10, with has_coplanar_point  */
+  BITCODE_3BD coplanar_direction; /*!< DXF 210, with has_coplanar_direction */
 } Dwg_Object_ASSOCBLENDSURFACEACTIONBODY;
 
 typedef struct _dwg_object_ASSOCFILLETSURFACEACTIONBODY
 {
   struct _dwg_object_object *parent;
-  ASSOCPATHBASEDSURFACEACTIONBODY_fields;
+  ASSOCSURFACEACTIONBODY_fields;
   // AcDbAssocFilletSurfaceActionBody
   BITCODE_BL class_version;	/*!< DXF 90  */
-  BITCODE_BS status;		/*!< DXF 70  */
-  BITCODE_2RD pt1;		/*!< DXF 10  */
-  BITCODE_2RD pt2;		/*!< DXF 10  */
+  BITCODE_BS trim_mode;		/*!< DXF 70  */
+  BITCODE_2RD hint_point1;	/*!< DXF 10  */
+  BITCODE_2RD hint_point2;	/*!< DXF 10  */
 } Dwg_Object_ASSOCFILLETSURFACEACTIONBODY;
 
 typedef struct _dwg_object_ASSOCPATCHSURFACEACTIONBODY
@@ -8230,33 +8320,33 @@ typedef struct _dwg_entity_NAVISWORKSMODEL
 {
   struct _dwg_object_entity *parent;
   // AcDbNavisworksModel
-  BITCODE_BS flags;		/*!< DXF 70 */
+  BITCODE_BS class_version;		/*!< DXF 70 */
   BITCODE_H definition;		/*!< DXF 340 */
-  BITCODE_BD *transmatrix;	/*!< DXF 40 */
-  BITCODE_BD unitfactor;	/*!< DXF 40 */
+  BITCODE_BD *transformation;	/*!< DXF 40 */
+  BITCODE_BD insertion_unit_scale_factor;	/*!< DXF 40 */
 } Dwg_Entity_NAVISWORKSMODEL;
 
 typedef struct _dwg_object_NAVISWORKSMODELDEF
 {
   struct _dwg_object_object *parent;
   // AcDbNavisworksModelDef
-  BITCODE_BS flags;     /*!< DXF 70 */
-  BITCODE_T path;       /*!< DXF 1 */
-  BITCODE_B status;     /*!< DXF 290 */
+  BITCODE_BS class_version;     /*!< DXF 70 */
+  BITCODE_T source_file_name;       /*!< DXF 1 */
+  BITCODE_B loaded;     /*!< DXF 290 */
   BITCODE_3BD min_extent; /*!< DXF 10 */
   BITCODE_3BD max_extent; /*!< DXF 11 */
-  BITCODE_B host_drawing_visibility; /*!< DXF 290 */
+  BITCODE_B dwg_model_item_visible; /*!< DXF 290 */
 } Dwg_Object_NAVISWORKSMODELDEF;
 
 #define RENDERSETTINGS_fields                                                 \
   /* AcDbRenderSettings */                                                    \
   BITCODE_BL class_version;         /*!< DXF 90, default: 1 */                \
   BITCODE_T name;                   /*!< DXF 1 */                             \
-  BITCODE_B fog_enabled;            /*!< DXF 290 */                           \
-  BITCODE_B fog_background_enabled; /*!< DXF 290 */                           \
+  BITCODE_B materials_enabled;            /*!< DXF 290 */                           \
+  BITCODE_B texture_sampling; /*!< DXF 290 */                           \
   BITCODE_B backfaces_enabled;      /*!< DXF 290 */                           \
-  BITCODE_B environ_image_enabled;  /*!< DXF 290 */                           \
-  BITCODE_T environ_image_filename; /*!< DXF 1 */                             \
+  BITCODE_B shadows_enabled;  /*!< DXF 290 */                           \
+  BITCODE_T preview_image_file_name; /*!< DXF 1 */                             \
   BITCODE_T description;            /*!< DXF 1 */                             \
   BITCODE_BL display_index          /*!< DXF 290 */
 
@@ -8267,7 +8357,7 @@ typedef struct _dwg_object_RENDERSETTINGS
 {
   struct _dwg_object_object *parent;
   RENDERSETTINGS_fields;
-  BITCODE_B has_predefined;          /*!< DXF 290, r2013+ RENDERSETTINGS and RAPIDRT only */
+  BITCODE_B is_predefined;          /*!< DXF 290, r2013+ RENDERSETTINGS and RAPIDRT only */
 } Dwg_Object_RENDERSETTINGS;
 
 /**
@@ -8282,14 +8372,14 @@ typedef struct _dwg_object_MENTALRAYRENDERSETTINGS
   BITCODE_BL mr_version;		/*!< DXF 90, always 2 */
   BITCODE_BL sampling_min;			/*!< DXF 90 */
   BITCODE_BL sampling_max;			/*!< DXF 90 */
-  BITCODE_BS sampling_mr_filter;	/*!< DXF 70 */
+  BITCODE_BL sampling_mr_filter;	/*!< DXF 70 */
   BITCODE_BD sampling_filter1;		/*!< DXF 40 */
   BITCODE_BD sampling_filter2;		/*!< DXF 40 */
   BITCODE_BD sampling_contrast_color1;	/*!< DXF 40 */
   BITCODE_BD sampling_contrast_color2;	/*!< DXF 40 */
   BITCODE_BD sampling_contrast_color3;	/*!< DXF 40 */
   BITCODE_BD sampling_contrast_color4;	/*!< DXF 40 */
-  BITCODE_BS shadow_mode;		/*!< DXF 70 */
+  BITCODE_BL shadow_mode;		/*!< DXF 70 */
   BITCODE_B  shadow_maps_enabled;	/*!< DXF 290 */
   BITCODE_B  ray_tracing_enabled;	/*!< DXF 290 */
   BITCODE_BL ray_trace_depth1;		/*!< DXF 90 */
@@ -8311,15 +8401,15 @@ typedef struct _dwg_object_MENTALRAYRENDERSETTINGS
   BITCODE_BD fg_sample_radius1;		/*!< DXF 40 */
   BITCODE_BD fg_sample_radius2;		/*!< DXF 40 */
   BITCODE_BD light_luminance_scale;		/*!< DXF 40 */
-  BITCODE_BS diagnostics_mode;		/*!< DXF 70 */
-  BITCODE_BS diagnostics_grid_mode;	/*!< DXF 70 */
+  BITCODE_BL diagnostics_mode;		/*!< DXF 70 */
+  BITCODE_BL diagnostics_grid_mode;	/*!< DXF 70 */
   BITCODE_BD diagnostics_grid_float;	/*!< DXF 40 */
-  BITCODE_BS diagnostics_photon_mode;	/*!< DXF 70 */
-  BITCODE_BS diagnostics_bsp_mode;	/*!< DXF 70 */
+  BITCODE_BL diagnostics_photon_mode;	/*!< DXF 70 */
+  BITCODE_BL diagnostics_bsp_mode;	/*!< DXF 70 */
   BITCODE_B  export_mi_enabled;		/*!< DXF 290 */
-  BITCODE_T  mr_description;		/*!< DXF 1 */
+  BITCODE_T  export_mi_file_name;		/*!< DXF 1 */
   BITCODE_BL tile_size;			/*!< DXF 90 */
-  BITCODE_BS tile_order;		/*!< DXF 70 */
+  BITCODE_BL tile_order;		/*!< DXF 70 */
   BITCODE_BL memory_limit;		/*!< DXF 90 */
   BITCODE_B  diagnostics_samples_mode;	/*!< DXF 290 */
   BITCODE_BD energy_multiplier;		/*!< DXF 40 */
@@ -8332,7 +8422,7 @@ typedef struct _dwg_object_RAPIDRTRENDERSETTINGS
 {
   struct _dwg_object_object *parent;
   RENDERSETTINGS_fields;
-  BITCODE_B has_predefined;     /*!< DXF 290, r2013+ RENDERSETTINGS and RAPIDRT only */
+  BITCODE_B is_predefined;     /*!< DXF 290, r2013+ RENDERSETTINGS and RAPIDRT only */
   // AcDbRapidRTRenderSettings
   BITCODE_BL rapidrt_version;   /*!< DXF 90 */
   BITCODE_BL render_target;	/*!< DXF 70,
@@ -8427,12 +8517,12 @@ typedef struct _dwg_object_MOTIONPATH
 {
   struct _dwg_object_object *parent;
   // AcDbMotionPath
-  BITCODE_BS class_version;     /*!< DXF 90, default: 1 */
+  BITCODE_BL class_version;     /*!< DXF 90, default: 1 */
   BITCODE_H camera_path;        /*!< DXF 340 */
   BITCODE_H target_path;        /*!< DXF 340 */
-  BITCODE_H viewtable;          /*!< DXF 340 */
-  BITCODE_BS frames;            /*!< DXF 90  number of frames? default 30 */
-  BITCODE_BS frame_rate;        /*!< DXF 90  per second, default 30 */
+  BITCODE_H view_table_record;  /*!< DXF 340 */
+  BITCODE_BL frames;            /*!< DXF 90  default 30 */
+  BITCODE_BL frame_rate;        /*!< DXF 90  per second, default 30 */
   BITCODE_B corner_decel;       /*!< DXF 290 */
 } Dwg_Object_MOTIONPATH;
 
@@ -8443,7 +8533,7 @@ typedef struct _dwg_object_CURVEPATH
 {
   struct _dwg_object_object *parent;
   // AcDbCurvePath, child of AcDbNamedPath
-  BITCODE_BS class_version;     /*!< DXF 90, default: 1 */
+  BITCODE_BL class_version;     /*!< DXF 90, default: 1 */
   BITCODE_H entity;             /*!< DXF 340 */
 } Dwg_Object_CURVEPATH;
 
@@ -8454,8 +8544,8 @@ typedef struct _dwg_object_POINTPATH
 {
   struct _dwg_object_object *parent;
   // AcDbPointPath, child of AcDbNamedPath
-  BITCODE_BS class_version;     /*!< DXF 90, default: 1 */
-  BITCODE_3BD point;            /*!< DXF 10 */
+  BITCODE_BL class_version;     /*!< DXF 90, default: 1 */
+  BITCODE_3BD geometry;         /*!< DXF 10 */
 } Dwg_Object_POINTPATH;
 
 // not in DXF
@@ -9671,7 +9761,7 @@ typedef struct _dwg_POINTCLOUD_Clippings
 typedef struct _dwg_POINTCLOUDEX_Croppings
 {
   struct _dwg_entity_POINTCLOUDEX *parent;
-  BITCODE_BS type;
+  BITCODE_RC type;
   BITCODE_B is_inside;
   BITCODE_B is_inverted;
   BITCODE_3BD crop_plane;
@@ -9691,20 +9781,20 @@ typedef struct _dwg_entity_POINTCLOUD
   BITCODE_T *source_files;	/*!< DXF 2 */
   BITCODE_3BD extents_min;	/*!< DXF 11 */
   BITCODE_3BD extents_max;	/*!< DXF 12 */
-  BITCODE_RLL numpoints;	/*!< DXF 92 */
+  BITCODE_RLL numpoints;	/*!< DXF 160, until r2007 91 (hi) + 92 (lo) */
   BITCODE_T  ucs_name;		/*!< DXF 3 */
   BITCODE_3BD ucs_origin;	/*!< DXF 13 */
   BITCODE_3BD ucs_x_dir;	/*!< DXF 210 */
   BITCODE_3BD ucs_y_dir;	/*!< DXF 211 */
   BITCODE_3BD ucs_z_dir;	/*!< DXF 212 */
   // r2013+:
-  BITCODE_H pointclouddef;	/*!< DXF 330 */
+  BITCODE_H pointclouddef;	/*!< DXF 340 */
   BITCODE_H reactor;		/*!< DXF 360 */
   BITCODE_B show_intensity;	/*!< DXF ? */
   BITCODE_BS intensity_scheme;	/*!< DXF 71 */
   Dwg_POINTCLOUD_IntensityStyle intensity_style;
-  BITCODE_B show_clipping;	/*!< DXF ? */
-  BITCODE_BL num_clippings;	/*!< DXF ? */
+  BITCODE_B show_clipping;	/*!< DXF 291 */
+  BITCODE_BL num_clippings;	/*!< DXF 93 */
   Dwg_POINTCLOUD_Clippings *clippings;
 } Dwg_Entity_POINTCLOUD;
 
@@ -9722,7 +9812,8 @@ typedef struct _dwg_entity_POINTCLOUDEX
   BITCODE_H pointclouddefex;	/*!< DXF 330 */
   BITCODE_H reactor;		/*!< DXF 360 */
   BITCODE_T name; 		/* DXF 1 */
-  BITCODE_B show_intensity;	/*!< DXF 291 */
+  BITCODE_B geolocate;		/*!< DXF 291 */
+  BITCODE_T geo_coordsys_id;	/*!< DXF 1, with geolocate */
 
   BITCODE_BS stylization_type;	/*!< DXF 71 */
   BITCODE_T intensity_colorscheme;	/*!< ? DXF 1 */
@@ -9738,8 +9829,10 @@ typedef struct _dwg_entity_POINTCLOUDEX
   BITCODE_B intensity_as_gradient;	/* DXF 293 */
   BITCODE_B elevation_as_gradient;	/* DXF 294 */
   BITCODE_B show_cropping;	/*!< DXF 295 */
-  BITCODE_BL unknown_bl0;	/*!< ? DXF 93 */
-  BITCODE_BL unknown_bl1;	/*!< ? DXF 93 */
+  BITCODE_BL num_invisible_scans;	/*!< DXF 93 */
+  BITCODE_T *invisible_scans;		/*!< DXF 1 */
+  BITCODE_BL num_invisible_regions;	/*!< DXF 93 */
+  BITCODE_BL *invisible_regions;	/*!< DXF 93 */
   BITCODE_BL num_croppings;	/*!< DXF 92 */
   Dwg_POINTCLOUDEX_Croppings *croppings;
 } Dwg_Entity_POINTCLOUDEX;
@@ -9782,8 +9875,8 @@ typedef struct _dwg_ColorRamp
 {
   struct _dwg_POINTCLOUDCOLORMAP_Ramp *parent;
   BITCODE_T colorscheme;	// DXF 1, class versions before 4
-  BITCODE_BL unknown_bl;	// DXF 91, packed color
-  BITCODE_B unknown_b;		// DXF 290
+  BITCODE_BL color;		// DXF 91, RGBM
+  BITCODE_B visibility;		// DXF 290
 } Dwg_ColorRamp;
 
 typedef struct _dwg_POINTCLOUDCOLORMAP_Ramp
@@ -10371,6 +10464,7 @@ enum {
 #include "dwg-aec.h"
 #include "dwg-aecc.h"
 #include "dwg-am.h"
+#include "dwg-acid.h"
 
 /**
  Common entity attributes
@@ -10455,6 +10549,14 @@ typedef struct _dwg_object_entity
     Dwg_Entity_TABLE *TABLE;
     Dwg_Entity_WIPEOUT *WIPEOUT;
     /* unstable */
+    Dwg_Entity_ACIDCOMPLEXENTITY *ACIDCOMPLEXENTITY;
+    Dwg_Entity_ACMBALLOON *ACMBALLOON;
+    Dwg_Entity_ACMPARTLIST *ACMPARTLIST;
+    Dwg_Entity_ACMSURFSYM *ACMSURFSYM;
+    Dwg_Entity_AEC_DOOR *AEC_DOOR;
+    Dwg_Entity_AEC_POLYGON *AEC_POLYGON;
+    Dwg_Entity_AEC_WALL *AEC_WALL;
+    Dwg_Entity_AEC_WINDOW *AEC_WINDOW;
     Dwg_Entity_ARCALIGNEDTEXT *ARCALIGNEDTEXT;
     Dwg_Entity_EXTRUDEDSURFACE *EXTRUDEDSURFACE;
     Dwg_Entity_HELIX *HELIX;
@@ -10466,6 +10568,7 @@ typedef struct _dwg_object_entity
     Dwg_Entity_POINTCLOUD *POINTCLOUD;
     Dwg_Entity_POINTCLOUDEX *POINTCLOUDEX;
     Dwg_Entity_REVOLVEDSURFACE *REVOLVEDSURFACE;
+    Dwg_Entity_STDPART2D *STDPART2D;
     Dwg_Entity_SWEPTSURFACE *SWEPTSURFACE;
     /* debugging */
       Dwg_Entity_ACAMCOMPENT *ACAMCOMPENT;
@@ -10480,15 +10583,12 @@ typedef struct _dwg_object_entity
       Dwg_Entity_ACDMVWEDELLIPSE *ACDMVWEDELLIPSE;
       Dwg_Entity_ACDMVWEDLINE *ACDMVWEDLINE;
       Dwg_Entity_ACDMVWEDSPLINE *ACDMVWEDSPLINE;
-      Dwg_Entity_ACMBALLOON *ACMBALLOON;
       Dwg_Entity_ACMDATUMID *ACMDATUMID;
       Dwg_Entity_ACMDATUMTARGET *ACMDATUMTARGET;
       Dwg_Entity_ACMFCFRAME *ACMFCFRAME;
       Dwg_Entity_ACMFEATID *ACMFEATID;
       Dwg_Entity_ACMJOINT *ACMJOINT;
-      Dwg_Entity_ACMPARTLIST *ACMPARTLIST;
       Dwg_Entity_ACMPARTREF *ACMPARTREF;
-      Dwg_Entity_ACMSURFSYM *ACMSURFSYM;
       Dwg_Entity_ACMTAPERSYM *ACMTAPERSYM;
       Dwg_Entity_ACMWELDSYM *ACMWELDSYM;
       Dwg_Entity_AECC_ALIGNMENT *AECC_ALIGNMENT;
@@ -10674,7 +10774,6 @@ typedef struct _dwg_object_entity
       Dwg_Entity_AEC_CURTAIN_WALL_UNIT *AEC_CURTAIN_WALL_UNIT;
       Dwg_Entity_AEC_DIMENSION_GROUP *AEC_DIMENSION_GROUP;
       Dwg_Entity_AEC_DISPLAYTHEME *AEC_DISPLAYTHEME;
-      Dwg_Entity_AEC_DOOR *AEC_DOOR;
       Dwg_Entity_AEC_ENTITY *AEC_ENTITY;
       Dwg_Entity_AEC_ENT_REF *AEC_ENT_REF;
       Dwg_Entity_AEC_GEO *AEC_GEO;
@@ -10691,7 +10790,6 @@ typedef struct _dwg_object_entity
       Dwg_Entity_AEC_OPENING *AEC_OPENING;
       Dwg_Entity_AEC_OPENINGBASE *AEC_OPENINGBASE;
       Dwg_Entity_AEC_POINT *AEC_POINT;
-      Dwg_Entity_AEC_POLYGON *AEC_POLYGON;
       Dwg_Entity_AEC_RAILING *AEC_RAILING;
       Dwg_Entity_AEC_ROOF *AEC_ROOF;
       Dwg_Entity_AEC_ROOFSLAB *AEC_ROOFSLAB;
@@ -10703,8 +10801,6 @@ typedef struct _dwg_object_entity
       Dwg_Entity_AEC_SPACE_BOUNDARY *AEC_SPACE_BOUNDARY;
       Dwg_Entity_AEC_STAIR *AEC_STAIR;
       Dwg_Entity_AEC_VOLUME_LAYOUT_TOOL *AEC_VOLUME_LAYOUT_TOOL;
-      Dwg_Entity_AEC_WALL *AEC_WALL;
-      Dwg_Entity_AEC_WINDOW *AEC_WINDOW;
       Dwg_Entity_AEC_WINDOW_ASSEMBLY *AEC_WINDOW_ASSEMBLY;
       Dwg_Entity_AEC_ZONE *AEC_ZONE;
       Dwg_Entity_ALIGNMENTPARAMETERENTITY *ALIGNMENTPARAMETERENTITY;
@@ -10723,6 +10819,7 @@ typedef struct _dwg_object_entity
       Dwg_Entity_BASEPOINTPARAMETERENTITY *BASEPOINTPARAMETERENTITY;
       Dwg_Entity_FLIPGRIPENTITY *FLIPGRIPENTITY;
       Dwg_Entity_FLIPPARAMETERENTITY *FLIPPARAMETERENTITY;
+      Dwg_Entity_GEOMAPIMAGE *GEOMAPIMAGE;
       Dwg_Entity_GEOPOSITIONMARKER *GEOPOSITIONMARKER;
       Dwg_Entity_LINEARGRIPENTITY *LINEARGRIPENTITY;
       Dwg_Entity_LINEARPARAMETERENTITY *LINEARPARAMETERENTITY;
@@ -10733,7 +10830,6 @@ typedef struct _dwg_object_entity
       Dwg_Entity_ROTATIONGRIPENTITY *ROTATIONGRIPENTITY;
       Dwg_Entity_ROTATIONPARAMETERENTITY *ROTATIONPARAMETERENTITY;
       Dwg_Entity_RTEXT *RTEXT;
-      Dwg_Entity_STDPART2D *STDPART2D;
       Dwg_Entity_VISIBILITYGRIPENTITY *VISIBILITYGRIPENTITY;
       Dwg_Entity_VISIBILITYPARAMETERENTITY *VISIBILITYPARAMETERENTITY;
       Dwg_Entity_XYGRIPENTITY *XYGRIPENTITY;
@@ -10917,121 +11013,17 @@ typedef struct _dwg_object_object
     Dwg_Object_DGNDEFINITION *DGNDEFINITION;
     Dwg_Object_DWFDEFINITION *DWFDEFINITION;
     /* unstable */
-    Dwg_Object_ACSH_BREP_CLASS *ACSH_BREP_CLASS;
-    Dwg_Object_ACSH_CHAMFER_CLASS *ACSH_CHAMFER_CLASS;
-    Dwg_Object_ACSH_EXTRUSION_CLASS *ACSH_EXTRUSION_CLASS;
-    Dwg_Object_ACSH_LOFT_CLASS *ACSH_LOFT_CLASS;
-    Dwg_Object_ACSH_PYRAMID_CLASS *ACSH_PYRAMID_CLASS;
-    Dwg_Object_ACSH_REVOLVE_CLASS *ACSH_REVOLVE_CLASS;
-    Dwg_Object_ACSH_SWEEP_CLASS *ACSH_SWEEP_CLASS;
-    Dwg_Object_ASSOC3POINTANGULARDIMACTIONBODY *ASSOC3POINTANGULARDIMACTIONBODY;
-    Dwg_Object_ASSOCACTION *ASSOCACTION;
-    Dwg_Object_ASSOCACTIONPARAM *ASSOCACTIONPARAM;
-    Dwg_Object_ASSOCALIGNEDDIMACTIONBODY *ASSOCALIGNEDDIMACTIONBODY;
-    Dwg_Object_ASSOCARRAYACTIONBODY *ASSOCARRAYACTIONBODY;
-    Dwg_Object_ASSOCASMBODYACTIONPARAM *ASSOCASMBODYACTIONPARAM;
-    Dwg_Object_ASSOCBLENDSURFACEACTIONBODY *ASSOCBLENDSURFACEACTIONBODY;
-    Dwg_Object_ASSOCCOMPOUNDACTIONPARAM *ASSOCCOMPOUNDACTIONPARAM;
-    Dwg_Object_ASSOCEDGEACTIONPARAM *ASSOCEDGEACTIONPARAM;
-    Dwg_Object_ASSOCEXTENDSURFACEACTIONBODY *ASSOCEXTENDSURFACEACTIONBODY;
-    Dwg_Object_ASSOCEXTRUDEDSURFACEACTIONBODY *ASSOCEXTRUDEDSURFACEACTIONBODY;
-    Dwg_Object_ASSOCFACEACTIONPARAM *ASSOCFACEACTIONPARAM;
-    Dwg_Object_ASSOCFILLETSURFACEACTIONBODY *ASSOCFILLETSURFACEACTIONBODY;
-    Dwg_Object_ASSOCLOFTEDSURFACEACTIONBODY *ASSOCLOFTEDSURFACEACTIONBODY;
-    Dwg_Object_ASSOCNETWORKSURFACEACTIONBODY *ASSOCNETWORKSURFACEACTIONBODY;
-    Dwg_Object_ASSOCOBJECTACTIONPARAM *ASSOCOBJECTACTIONPARAM;
-    Dwg_Object_ASSOCOFFSETSURFACEACTIONBODY *ASSOCOFFSETSURFACEACTIONBODY;
-    Dwg_Object_ASSOCOSNAPPOINTREFACTIONPARAM *ASSOCOSNAPPOINTREFACTIONPARAM;
-    Dwg_Object_ASSOCPATCHSURFACEACTIONBODY *ASSOCPATCHSURFACEACTIONBODY;
-    Dwg_Object_ASSOCPATHACTIONPARAM *ASSOCPATHACTIONPARAM;
-    Dwg_Object_ASSOCPERSSUBENTMANAGER *ASSOCPERSSUBENTMANAGER;
-    Dwg_Object_ASSOCPLANESURFACEACTIONBODY *ASSOCPLANESURFACEACTIONBODY;
-    Dwg_Object_ASSOCPOINTREFACTIONPARAM *ASSOCPOINTREFACTIONPARAM;
-    Dwg_Object_ASSOCREVOLVEDSURFACEACTIONBODY *ASSOCREVOLVEDSURFACEACTIONBODY;
-    Dwg_Object_ASSOCSWEPTSURFACEACTIONBODY *ASSOCSWEPTSURFACEACTIONBODY;
-    Dwg_Object_ASSOCTRIMSURFACEACTIONBODY *ASSOCTRIMSURFACEACTIONBODY;
-    Dwg_Object_ASSOCVERTEXACTIONPARAM *ASSOCVERTEXACTIONPARAM;
-    Dwg_Object_BLOCKALIGNEDCONSTRAINTPARAMETER *BLOCKALIGNEDCONSTRAINTPARAMETER;
-    Dwg_Object_BLOCKANGULARCONSTRAINTPARAMETER *BLOCKANGULARCONSTRAINTPARAMETER;
-    Dwg_Object_BLOCKARRAYACTION *BLOCKARRAYACTION;
-    Dwg_Object_BLOCKDIAMETRICCONSTRAINTPARAMETER *BLOCKDIAMETRICCONSTRAINTPARAMETER;
-    Dwg_Object_BLOCKLINEARCONSTRAINTPARAMETER *BLOCKLINEARCONSTRAINTPARAMETER;
-    Dwg_Object_BLOCKLINEARPARAMETER *BLOCKLINEARPARAMETER;
-    Dwg_Object_BLOCKLOOKUPACTION *BLOCKLOOKUPACTION;
-    Dwg_Object_BLOCKLOOKUPPARAMETER *BLOCKLOOKUPPARAMETER;
-    Dwg_Object_BLOCKPOINTPARAMETER *BLOCKPOINTPARAMETER;
-    Dwg_Object_BLOCKPOLARGRIP *BLOCKPOLARGRIP;
-    Dwg_Object_BLOCKPOLARPARAMETER *BLOCKPOLARPARAMETER;
-    Dwg_Object_BLOCKPOLARSTRETCHACTION *BLOCKPOLARSTRETCHACTION;
-    Dwg_Object_BLOCKRADIALCONSTRAINTPARAMETER *BLOCKRADIALCONSTRAINTPARAMETER;
-    Dwg_Object_BLOCKROTATIONPARAMETER *BLOCKROTATIONPARAMETER;
-    Dwg_Object_BLOCKSTRETCHACTION *BLOCKSTRETCHACTION;
-    Dwg_Object_BLOCKUSERPARAMETER *BLOCKUSERPARAMETER;
-    Dwg_Object_BLOCKVISIBILITYPARAMETER *BLOCKVISIBILITYPARAMETER;
-    Dwg_Object_BLOCKXYGRIP *BLOCKXYGRIP;
-    Dwg_Object_BLOCKXYPARAMETER *BLOCKXYPARAMETER;
-    Dwg_Object_BREAKDATA *BREAKDATA;
-    Dwg_Object_BREAKPOINTREF *BREAKPOINTREF;
-    Dwg_Object_DATALINK *DATALINK;
-    Dwg_Object_DATATABLE *DATATABLE;
-    Dwg_Object_DBCOLOR *DBCOLOR;
-    Dwg_Object_DYNAMICBLOCKPROXYNODE *DYNAMICBLOCKPROXYNODE;
-    Dwg_Object_FCFOBJECTCONTEXTDATA *FCFOBJECTCONTEXTDATA;
-    Dwg_Object_GRADIENT_BACKGROUND *GRADIENT_BACKGROUND;
-    Dwg_Object_GROUND_PLANE_BACKGROUND *GROUND_PLANE_BACKGROUND;
-    Dwg_Object_IBL_BACKGROUND *IBL_BACKGROUND;
-    Dwg_Object_IMAGE_BACKGROUND *IMAGE_BACKGROUND;
-    Dwg_Object_LIGHTLIST *LIGHTLIST;
-    Dwg_Object_MENTALRAYRENDERSETTINGS *MENTALRAYRENDERSETTINGS;
-    Dwg_Object_MLEADEROBJECTCONTEXTDATA *MLEADEROBJECTCONTEXTDATA;
-    Dwg_Object_MTEXTATTRIBUTEOBJECTCONTEXTDATA *MTEXTATTRIBUTEOBJECTCONTEXTDATA;
-    Dwg_Object_OBJECT_PTR *OBJECT_PTR;
-    Dwg_Object_PARTIAL_VIEWING_INDEX *PARTIAL_VIEWING_INDEX;
-    Dwg_Object_PERSUBENTMGR *PERSUBENTMGR;
-    Dwg_Object_POINTCLOUDCOLORMAP *POINTCLOUDCOLORMAP;
-    Dwg_Object_POINTCLOUDDEF *POINTCLOUDDEF;
-    Dwg_Object_POINTCLOUDDEFEX *POINTCLOUDDEFEX;
-    Dwg_Object_POINTCLOUDDEF_REACTOR *POINTCLOUDDEF_REACTOR;
-    Dwg_Object_POINTCLOUDDEF_REACTOR_EX *POINTCLOUDDEF_REACTOR_EX;
-    Dwg_Object_PROXY_OBJECT *PROXY_OBJECT;
-    Dwg_Object_RAPIDRTRENDERSETTINGS *RAPIDRTRENDERSETTINGS;
-    Dwg_Object_RENDERENTRY *RENDERENTRY;
-    Dwg_Object_RENDERGLOBAL *RENDERGLOBAL;
-    Dwg_Object_RENDERSETTINGS *RENDERSETTINGS;
-    Dwg_Object_SECTION_SETTINGS *SECTION_SETTINGS;
-    Dwg_Object_SKYLIGHT_BACKGROUND *SKYLIGHT_BACKGROUND;
-    Dwg_Object_SOLID_BACKGROUND *SOLID_BACKGROUND;
-    Dwg_Object_SPATIAL_INDEX *SPATIAL_INDEX;
-    Dwg_Object_TABLECONTENT *TABLECONTENT;
-    Dwg_Object_ASSOCARRAYMODIFYPARAMETERS *ASSOCARRAYMODIFYPARAMETERS;
-    Dwg_Object_ASSOCARRAYPATHPARAMETERS *ASSOCARRAYPATHPARAMETERS;
-    Dwg_Object_ASSOCARRAYPOLARPARAMETERS *ASSOCARRAYPOLARPARAMETERS;
-    Dwg_Object_ASSOCARRAYRECTANGULARPARAMETERS *ASSOCARRAYRECTANGULARPARAMETERS;
-    /* debugging */
     Dwg_Object_ACAMCOMP *ACAMCOMP;
     Dwg_Object_ACAMCOMPDEF *ACAMCOMPDEF;
     Dwg_Object_ACAMCOMPDEFMGR *ACAMCOMPDEFMGR;
-    Dwg_Object_ACAMCONTEXT *ACAMCONTEXT;
-    Dwg_Object_ACAMCONTEXTMODELER *ACAMCONTEXTMODELER;
     Dwg_Object_ACAMGBOMSTANDARDANSI *ACAMGBOMSTANDARDANSI;
-    Dwg_Object_ACAMGBOMSTANDARDBSI *ACAMGBOMSTANDARDBSI;
     Dwg_Object_ACAMGBOMSTANDARDCSN *ACAMGBOMSTANDARDCSN;
     Dwg_Object_ACAMGBOMSTANDARDDIN *ACAMGBOMSTANDARDDIN;
-    Dwg_Object_ACAMGBOMSTANDARDGB *ACAMGBOMSTANDARDGB;
-    Dwg_Object_ACAMGBOMSTANDARDGOST *ACAMGBOMSTANDARDGOST;
     Dwg_Object_ACAMGBOMSTANDARDISO *ACAMGBOMSTANDARDISO;
-    Dwg_Object_ACAMGBOMSTANDARDJIS *ACAMGBOMSTANDARDJIS;
     Dwg_Object_ACAMGDIMSTD *ACAMGDIMSTD;
-    Dwg_Object_ACAMGFILTERDAT *ACAMGFILTERDAT;
-    Dwg_Object_ACAMGFILTEREDHOLECHART *ACAMGFILTEREDHOLECHART;
-    Dwg_Object_ACAMGHOLECHARTSTANDARDANSI *ACAMGHOLECHARTSTANDARDANSI;
-    Dwg_Object_ACAMGHOLECHARTSTANDARDBSI *ACAMGHOLECHARTSTANDARDBSI;
     Dwg_Object_ACAMGHOLECHARTSTANDARDCSN *ACAMGHOLECHARTSTANDARDCSN;
     Dwg_Object_ACAMGHOLECHARTSTANDARDDIN *ACAMGHOLECHARTSTANDARDDIN;
-    Dwg_Object_ACAMGHOLECHARTSTANDARDGB *ACAMGHOLECHARTSTANDARDGB;
-    Dwg_Object_ACAMGHOLECHARTSTANDARDGOST *ACAMGHOLECHARTSTANDARDGOST;
     Dwg_Object_ACAMGHOLECHARTSTANDARDISO *ACAMGHOLECHARTSTANDARDISO;
-    Dwg_Object_ACAMGHOLECHARTSTANDARDJIS *ACAMGHOLECHARTSTANDARDJIS;
     Dwg_Object_ACAMGLAYSTD *ACAMGLAYSTD;
     Dwg_Object_ACAMGRCOMPDEF *ACAMGRCOMPDEF;
     Dwg_Object_ACAMGTITLESTD *ACAMGTITLESTD;
@@ -11040,207 +11032,96 @@ typedef struct _dwg_object_object
     Dwg_Object_ACAMSTDPCOMPDEF *ACAMSTDPCOMPDEF;
     Dwg_Object_ACCMCONTEXT *ACCMCONTEXT;
     Dwg_Object_ACDBCIRCARCRES *ACDBCIRCARCRES;
-    Dwg_Object_ACDBCYLINDERRES *ACDBCYLINDERRES;
-    Dwg_Object_ACDBDATTGTRES *ACDBDATTGTRES;
     Dwg_Object_ACDBDIMENSIONRES *ACDBDIMENSIONRES;
-    Dwg_Object_ACDBELLIPSERES *ACDBELLIPSERES;
-    Dwg_Object_ACDBFCFRES *ACDBFCFRES;
     Dwg_Object_ACDBLINERES *ACDBLINERES;
-    Dwg_Object_ACDBNURBCURVERES *ACDBNURBCURVERES;
-    Dwg_Object_ACDBOPPOLYLINERES *ACDBOPPOLYLINERES;
-    Dwg_Object_ACDBPOINTRES *ACDBPOINTRES;
-    Dwg_Object_ACDBPOLYLINERES *ACDBPOLYLINERES;
-    Dwg_Object_ACDBRESOBJECT *ACDBRESOBJECT;
-    Dwg_Object_ACDBSOLCIRCARCRES *ACDBSOLCIRCARCRES;
-    Dwg_Object_ACDBSOLELLIPEDGERES *ACDBSOLELLIPEDGERES;
-    Dwg_Object_ACDBSOLLINEDGRES *ACDBSOLLINEDGRES;
-    Dwg_Object_ACDBSOLPLANERES *ACDBSOLPLANERES;
-    Dwg_Object_ACDBSOLSPLINEEDGERES *ACDBSOLSPLINEEDGERES;
     Dwg_Object_ACDBSTDPARTRES_ARC *ACDBSTDPARTRES_ARC;
     Dwg_Object_ACDBSTDPARTRES_LINE *ACDBSTDPARTRES_LINE;
-    Dwg_Object_ACDMBODYINSTANCEDATA *ACDMBODYINSTANCEDATA;
-    Dwg_Object_ACDMDISPLAYATTRIBS *ACDMDISPLAYATTRIBS;
-    Dwg_Object_ACDMPARTVIEWDATA *ACDMPARTVIEWDATA;
-    Dwg_Object_ACGREFACADMASTER *ACGREFACADMASTER;
     Dwg_Object_ACGREFMASTER *ACGREFMASTER;
-    Dwg_Object_ACIMDBLSTATICVAR *ACIMDBLSTATICVAR;
-    Dwg_Object_ACIMINTSTATICVAR *ACIMINTSTATICVAR;
+    Dwg_Object_ACIDINTERNALVERSION *ACIDINTERNALVERSION;
+    Dwg_Object_ACIDMAPPINGS *ACIDMAPPINGS;
+    Dwg_Object_ACIDOBJECTTONOTIFY *ACIDOBJECTTONOTIFY;
+    Dwg_Object_ACIDSTREAM *ACIDSTREAM;
+    Dwg_Object_ACIDVERSION *ACIDVERSION;
     Dwg_Object_ACIMINTSYSVAR *ACIMINTSYSVAR;
     Dwg_Object_ACIMREALSYSVAR *ACIMREALSYSVAR;
-    Dwg_Object_ACIMSTATICVAR *ACIMSTATICVAR;
-    Dwg_Object_ACIMSTRSTATICVAR *ACIMSTRSTATICVAR;
     Dwg_Object_ACIMSTRSYSVAR *ACIMSTRSYSVAR;
     Dwg_Object_ACIMSYSVARMAN *ACIMSYSVARMAN;
     Dwg_Object_ACMANOOTATIONVIEWSTANDARDANSI *ACMANOOTATIONVIEWSTANDARDANSI;
-    Dwg_Object_ACMANOOTATIONVIEWSTANDARDBSI *ACMANOOTATIONVIEWSTANDARDBSI;
     Dwg_Object_ACMANOOTATIONVIEWSTANDARDCSN *ACMANOOTATIONVIEWSTANDARDCSN;
     Dwg_Object_ACMANOOTATIONVIEWSTANDARDDIN *ACMANOOTATIONVIEWSTANDARDDIN;
-    Dwg_Object_ACMANOOTATIONVIEWSTANDARDGB *ACMANOOTATIONVIEWSTANDARDGB;
     Dwg_Object_ACMANOOTATIONVIEWSTANDARDISO *ACMANOOTATIONVIEWSTANDARDISO;
-    Dwg_Object_ACMANOOTATIONVIEWSTANDARDJIS *ACMANOOTATIONVIEWSTANDARDJIS;
     Dwg_Object_ACMBOM *ACMBOM;
     Dwg_Object_ACMBOMROW *ACMBOMROW;
     Dwg_Object_ACMBOMROWSTRUCT *ACMBOMROWSTRUCT;
     Dwg_Object_ACMCENTERLINESTANDARDANSI *ACMCENTERLINESTANDARDANSI;
-    Dwg_Object_ACMCENTERLINESTANDARDBSI *ACMCENTERLINESTANDARDBSI;
     Dwg_Object_ACMCENTERLINESTANDARDCSN *ACMCENTERLINESTANDARDCSN;
     Dwg_Object_ACMCENTERLINESTANDARDDIN *ACMCENTERLINESTANDARDDIN;
-    Dwg_Object_ACMCENTERLINESTANDARDGB *ACMCENTERLINESTANDARDGB;
     Dwg_Object_ACMCENTERLINESTANDARDISO *ACMCENTERLINESTANDARDISO;
-    Dwg_Object_ACMCENTERLINESTANDARDJIS *ACMCENTERLINESTANDARDJIS;
     Dwg_Object_ACMDATADICTIONARY *ACMDATADICTIONARY;
-    Dwg_Object_ACMDATAENTRY *ACMDATAENTRY;
     Dwg_Object_ACMDATAENTRYBLOCK *ACMDATAENTRYBLOCK;
-    Dwg_Object_ACMDATAENTRYPART *ACMDATAENTRYPART;
     Dwg_Object_ACMDATUMSTANDARDANSI *ACMDATUMSTANDARDANSI;
-    Dwg_Object_ACMDATUMSTANDARDBSI *ACMDATUMSTANDARDBSI;
-    Dwg_Object_ACMDATUMSTANDARDBSI2013 *ACMDATUMSTANDARDBSI2013;
     Dwg_Object_ACMDATUMSTANDARDCSN *ACMDATUMSTANDARDCSN;
-    Dwg_Object_ACMDATUMSTANDARDCSN2013 *ACMDATUMSTANDARDCSN2013;
     Dwg_Object_ACMDATUMSTANDARDDIN *ACMDATUMSTANDARDDIN;
     Dwg_Object_ACMDATUMSTANDARDDIN2008 *ACMDATUMSTANDARDDIN2008;
-    Dwg_Object_ACMDATUMSTANDARDGB *ACMDATUMSTANDARDGB;
-    Dwg_Object_ACMDATUMSTANDARDGOST *ACMDATUMSTANDARDGOST;
     Dwg_Object_ACMDATUMSTANDARDISO *ACMDATUMSTANDARDISO;
-    Dwg_Object_ACMDATUMSTANDARDISO2012 *ACMDATUMSTANDARDISO2012;
-    Dwg_Object_ACMDATUMSTANDARDJIS *ACMDATUMSTANDARDJIS;
     Dwg_Object_ACMDETAILSTANDARDANSI *ACMDETAILSTANDARDANSI;
-    Dwg_Object_ACMDETAILSTANDARDBSI *ACMDETAILSTANDARDBSI;
     Dwg_Object_ACMDETAILSTANDARDCSN *ACMDETAILSTANDARDCSN;
     Dwg_Object_ACMDETAILSTANDARDCUSTOM *ACMDETAILSTANDARDCUSTOM;
     Dwg_Object_ACMDETAILSTANDARDDIN *ACMDETAILSTANDARDDIN;
-    Dwg_Object_ACMDETAILSTANDARDGB *ACMDETAILSTANDARDGB;
-    Dwg_Object_ACMDETAILSTANDARDGOST *ACMDETAILSTANDARDGOST;
     Dwg_Object_ACMDETAILSTANDARDISO *ACMDETAILSTANDARDISO;
-    Dwg_Object_ACMDETAILSTANDARDJIS *ACMDETAILSTANDARDJIS;
-    Dwg_Object_ACMDIMBREAKPERSREACTOR *ACMDIMBREAKPERSREACTOR;
-    Dwg_Object_ACMECOMMANDHISTORY *ACMECOMMANDHISTORY;
-    Dwg_Object_ACMEDGRAPH *ACMEDGRAPH;
-    Dwg_Object_ACMEDGRNODE *ACMEDGRNODE;
-    Dwg_Object_ACMESCOPE *ACMESCOPE;
-    Dwg_Object_ACMESTATEMGR *ACMESTATEMGR;
     Dwg_Object_ACMFCFSTANDARDANSI *ACMFCFSTANDARDANSI;
-    Dwg_Object_ACMFCFSTANDARDANSI82 *ACMFCFSTANDARDANSI82;
-    Dwg_Object_ACMFCFSTANDARDBSI *ACMFCFSTANDARDBSI;
-    Dwg_Object_ACMFCFSTANDARDBSI2013 *ACMFCFSTANDARDBSI2013;
     Dwg_Object_ACMFCFSTANDARDCSN *ACMFCFSTANDARDCSN;
-    Dwg_Object_ACMFCFSTANDARDCSN2013 *ACMFCFSTANDARDCSN2013;
     Dwg_Object_ACMFCFSTANDARDDIN *ACMFCFSTANDARDDIN;
     Dwg_Object_ACMFCFSTANDARDDIN2008 *ACMFCFSTANDARDDIN2008;
-    Dwg_Object_ACMFCFSTANDARDGB *ACMFCFSTANDARDGB;
-    Dwg_Object_ACMFCFSTANDARDGB2008 *ACMFCFSTANDARDGB2008;
-    Dwg_Object_ACMFCFSTANDARDGOST *ACMFCFSTANDARDGOST;
     Dwg_Object_ACMFCFSTANDARDISO *ACMFCFSTANDARDISO;
     Dwg_Object_ACMFCFSTANDARDISO2004 *ACMFCFSTANDARDISO2004;
-    Dwg_Object_ACMFCFSTANDARDISO2012 *ACMFCFSTANDARDISO2012;
-    Dwg_Object_ACMFCFSTANDARDJIS *ACMFCFSTANDARDJIS;
-    Dwg_Object_ACMFCFSTANDARDJIS98 *ACMFCFSTANDARDJIS98;
     Dwg_Object_ACMIDSTANDARDANSI *ACMIDSTANDARDANSI;
-    Dwg_Object_ACMIDSTANDARDANSI82 *ACMIDSTANDARDANSI82;
-    Dwg_Object_ACMIDSTANDARDBSI *ACMIDSTANDARDBSI;
-    Dwg_Object_ACMIDSTANDARDBSI2013 *ACMIDSTANDARDBSI2013;
     Dwg_Object_ACMIDSTANDARDCSN *ACMIDSTANDARDCSN;
-    Dwg_Object_ACMIDSTANDARDCSN2013 *ACMIDSTANDARDCSN2013;
     Dwg_Object_ACMIDSTANDARDDIN *ACMIDSTANDARDDIN;
-    Dwg_Object_ACMIDSTANDARDDIN2008 *ACMIDSTANDARDDIN2008;
     Dwg_Object_ACMIDSTANDARDDIN2012 *ACMIDSTANDARDDIN2012;
-    Dwg_Object_ACMIDSTANDARDGB *ACMIDSTANDARDGB;
-    Dwg_Object_ACMIDSTANDARDGB2008 *ACMIDSTANDARDGB2008;
-    Dwg_Object_ACMIDSTANDARDGOST *ACMIDSTANDARDGOST;
     Dwg_Object_ACMIDSTANDARDISO *ACMIDSTANDARDISO;
     Dwg_Object_ACMIDSTANDARDISO2004 *ACMIDSTANDARDISO2004;
-    Dwg_Object_ACMIDSTANDARDISO2012 *ACMIDSTANDARDISO2012;
-    Dwg_Object_ACMIDSTANDARDJIS *ACMIDSTANDARDJIS;
-    Dwg_Object_ACMIDSTDJIS *ACMIDSTDJIS;
-    Dwg_Object_ACMJOINTSTANDARDGOST *ACMJOINTSTANDARDGOST;
-    Dwg_Object_ACMMARKSTAMPSTANDARDGOST *ACMMARKSTAMPSTANDARDGOST;
     Dwg_Object_ACMNOTESTANDARDANSI *ACMNOTESTANDARDANSI;
-    Dwg_Object_ACMNOTESTANDARDBSI *ACMNOTESTANDARDBSI;
     Dwg_Object_ACMNOTESTANDARDCSN *ACMNOTESTANDARDCSN;
     Dwg_Object_ACMNOTESTANDARDDIN *ACMNOTESTANDARDDIN;
-    Dwg_Object_ACMNOTESTANDARDGB *ACMNOTESTANDARDGB;
-    Dwg_Object_ACMNOTESTANDARDGOST *ACMNOTESTANDARDGOST;
     Dwg_Object_ACMNOTESTANDARDISO *ACMNOTESTANDARDISO;
-    Dwg_Object_ACMNOTESTANDARDJIS *ACMNOTESTANDARDJIS;
-    Dwg_Object_ACMPARAMPROPMGR *ACMPARAMPROPMGR;
-    Dwg_Object_ACMPPTEMPLATEMGR *ACMPPTEMPLATEMGR;
-    Dwg_Object_ACMPPVIEWDATAFILER *ACMPPVIEWDATAFILER;
     Dwg_Object_ACMSECTIONSYMSTANDARDANSI *ACMSECTIONSYMSTANDARDANSI;
-    Dwg_Object_ACMSECTIONSYMSTANDARDBSI *ACMSECTIONSYMSTANDARDBSI;
-    Dwg_Object_ACMSECTIONSYMSTANDARDBSI2001 *ACMSECTIONSYMSTANDARDBSI2001;
-    Dwg_Object_ACMSECTIONSYMSTANDARDCSN *ACMSECTIONSYMSTANDARDCSN;
     Dwg_Object_ACMSECTIONSYMSTANDARDCSN2002 *ACMSECTIONSYMSTANDARDCSN2002;
     Dwg_Object_ACMSECTIONSYMSTANDARDCUSTOM *ACMSECTIONSYMSTANDARDCUSTOM;
     Dwg_Object_ACMSECTIONSYMSTANDARDDIN *ACMSECTIONSYMSTANDARDDIN;
-    Dwg_Object_ACMSECTIONSYMSTANDARDGB *ACMSECTIONSYMSTANDARDGB;
-    Dwg_Object_ACMSECTIONSYMSTANDARDGB1998 *ACMSECTIONSYMSTANDARDGB1998;
-    Dwg_Object_ACMSECTIONSYMSTANDARDGOST *ACMSECTIONSYMSTANDARDGOST;
     Dwg_Object_ACMSECTIONSYMSTANDARDISO *ACMSECTIONSYMSTANDARDISO;
     Dwg_Object_ACMSECTIONSYMSTANDARDISO2001 *ACMSECTIONSYMSTANDARDISO2001;
-    Dwg_Object_ACMSECTIONSYMSTANDARDJIS *ACMSECTIONSYMSTANDARDJIS;
     Dwg_Object_ACMSTANDARDANSI *ACMSTANDARDANSI;
-    Dwg_Object_ACMSTANDARDBSI *ACMSTANDARDBSI;
     Dwg_Object_ACMSTANDARDCSN *ACMSTANDARDCSN;
     Dwg_Object_ACMSTANDARDDIN *ACMSTANDARDDIN;
-    Dwg_Object_ACMSTANDARDGB *ACMSTANDARDGB;
-    Dwg_Object_ACMSTANDARDGOST *ACMSTANDARDGOST;
     Dwg_Object_ACMSTANDARDISO *ACMSTANDARDISO;
-    Dwg_Object_ACMSTANDARDJIS *ACMSTANDARDJIS;
-    Dwg_Object_ACMSURFSTANDARDGB2006 *ACMSURFSTANDARDGB2006;
-    Dwg_Object_ACMSURFTEXTSTANDARDANSI *ACMSURFTEXTSTANDARDANSI;
-    Dwg_Object_ACMSURFTEXTSTANDARDBSI *ACMSURFTEXTSTANDARDBSI;
-    Dwg_Object_ACMSURFTEXTSTANDARDBSI2002 *ACMSURFTEXTSTANDARDBSI2002;
-    Dwg_Object_ACMSURFTEXTSTANDARDCSN *ACMSURFTEXTSTANDARDCSN;
-    Dwg_Object_ACMSURFTEXTSTANDARDDIN *ACMSURFTEXTSTANDARDDIN;
-    Dwg_Object_ACMSURFTEXTSTANDARDDIN2002 *ACMSURFTEXTSTANDARDDIN2002;
-    Dwg_Object_ACMSURFTEXTSTANDARDGB *ACMSURFTEXTSTANDARDGB;
-    Dwg_Object_ACMSURFTEXTSTANDARDGOST *ACMSURFTEXTSTANDARDGOST;
-    Dwg_Object_ACMSURFTEXTSTANDARDGOST2002 *ACMSURFTEXTSTANDARDGOST2002;
-    Dwg_Object_ACMSURFTEXTSTANDARDISO *ACMSURFTEXTSTANDARDISO;
-    Dwg_Object_ACMSURFTEXTSTANDARDISO2002 *ACMSURFTEXTSTANDARDISO2002;
-    Dwg_Object_ACMSURFTEXTSTANDARDJIS *ACMSURFTEXTSTANDARDJIS;
-    Dwg_Object_ACMSURFTEXTSTANDARDJIS2003 *ACMSURFTEXTSTANDARDJIS2003;
     Dwg_Object_ACMTAPERSTANDARDANSI *ACMTAPERSTANDARDANSI;
-    Dwg_Object_ACMTAPERSTANDARDBSI *ACMTAPERSTANDARDBSI;
     Dwg_Object_ACMTAPERSTANDARDCSN *ACMTAPERSTANDARDCSN;
     Dwg_Object_ACMTAPERSTANDARDDIN *ACMTAPERSTANDARDDIN;
-    Dwg_Object_ACMTAPERSTANDARDGB *ACMTAPERSTANDARDGB;
-    Dwg_Object_ACMTAPERSTANDARDGOST *ACMTAPERSTANDARDGOST;
     Dwg_Object_ACMTAPERSTANDARDISO *ACMTAPERSTANDARDISO;
-    Dwg_Object_ACMTAPERSTANDARDJIS *ACMTAPERSTANDARDJIS;
     Dwg_Object_ACMTHREADLINESTANDARDANSI *ACMTHREADLINESTANDARDANSI;
-    Dwg_Object_ACMTHREADLINESTANDARDBSI *ACMTHREADLINESTANDARDBSI;
     Dwg_Object_ACMTHREADLINESTANDARDCSN *ACMTHREADLINESTANDARDCSN;
     Dwg_Object_ACMTHREADLINESTANDARDDIN *ACMTHREADLINESTANDARDDIN;
-    Dwg_Object_ACMTHREADLINESTANDARDGB *ACMTHREADLINESTANDARDGB;
     Dwg_Object_ACMTHREADLINESTANDARDISO *ACMTHREADLINESTANDARDISO;
-    Dwg_Object_ACMTHREADLINESTANDARDJIS *ACMTHREADLINESTANDARDJIS;
     Dwg_Object_ACMWELDINGSTANDARDANSI *ACMWELDINGSTANDARDANSI;
-    Dwg_Object_ACMWELDINGSTANDARDBSI *ACMWELDINGSTANDARDBSI;
     Dwg_Object_ACMWELDINGSTANDARDCSN *ACMWELDINGSTANDARDCSN;
     Dwg_Object_ACMWELDINGSTANDARDDIN *ACMWELDINGSTANDARDDIN;
-    Dwg_Object_ACMWELDINGSTANDARDGB *ACMWELDINGSTANDARDGB;
-    Dwg_Object_ACMWELDINGSTANDARDGOST *ACMWELDINGSTANDARDGOST;
     Dwg_Object_ACMWELDINGSTANDARDISO *ACMWELDINGSTANDARDISO;
-    Dwg_Object_ACMWELDINGSTANDARDJIS *ACMWELDINGSTANDARDJIS;
     Dwg_Object_ACMWELDSTANDARDDIN2014 *ACMWELDSTANDARDDIN2014;
-    Dwg_Object_ACMWELDSTANDARDISO2013 *ACMWELDSTANDARDISO2013;
-    Dwg_Object_ACMWELDSTANDARDISO2019 *ACMWELDSTANDARDISO2019;
-    Dwg_Object_ACMWELDSTANDARDJIS2016 *ACMWELDSTANDARDJIS2016;
     Dwg_Object_ACRFATTGENMGR *ACRFATTGENMGR;
     Dwg_Object_ACRFINSADJ *ACRFINSADJ;
-    Dwg_Object_ACRFINSADJUSTERMGR *ACRFINSADJUSTERMGR;
     Dwg_Object_ACRFMCADAPIATTHOLDER *ACRFMCADAPIATTHOLDER;
     Dwg_Object_ACRFOBJATTMGR *ACRFOBJATTMGR;
-    Dwg_Object_ACRFVPORTINSADJ *ACRFVPORTINSADJ;
+    Dwg_Object_ACSH_BREP_CLASS *ACSH_BREP_CLASS;
+    Dwg_Object_ACSH_CHAMFER_CLASS *ACSH_CHAMFER_CLASS;
+    Dwg_Object_ACSH_EXTRUSION_CLASS *ACSH_EXTRUSION_CLASS;
+    Dwg_Object_ACSH_LOFT_CLASS *ACSH_LOFT_CLASS;
+    Dwg_Object_ACSH_PYRAMID_CLASS *ACSH_PYRAMID_CLASS;
+    Dwg_Object_ACSH_REVOLVE_CLASS *ACSH_REVOLVE_CLASS;
+    Dwg_Object_ACSH_SWEEP_CLASS *ACSH_SWEEP_CLASS;
     Dwg_Object_AC_AM_2D_XREF_MGR *AC_AM_2D_XREF_MGR;
-    Dwg_Object_AC_AM_BASIC_VIEW *AC_AM_BASIC_VIEW;
-    Dwg_Object_AC_AM_BASIC_VIEW_DEF *AC_AM_BASIC_VIEW_DEF;
-    Dwg_Object_AC_AM_COMPLEX_HIDE_SITUATION *AC_AM_COMPLEX_HIDE_SITUATION;
     Dwg_Object_AC_AM_COMP_VIEW_DEF *AC_AM_COMP_VIEW_DEF;
     Dwg_Object_AC_AM_COMP_VIEW_INST *AC_AM_COMP_VIEW_INST;
-    Dwg_Object_AC_AM_DETAIL_VIEW *AC_AM_DETAIL_VIEW;
-    Dwg_Object_AC_AM_DETAIL_VIEW_DEF *AC_AM_DETAIL_VIEW_DEF;
     Dwg_Object_AC_AM_HIDE_SITUATION *AC_AM_HIDE_SITUATION;
     Dwg_Object_AC_AM_MAPPER_CACHE *AC_AM_MAPPER_CACHE;
     Dwg_Object_AC_AM_MASTER_VIEW_DEF *AC_AM_MASTER_VIEW_DEF;
@@ -11254,32 +11135,15 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_ALIGNMENT_LABEL_SET_EXT *AECC_ALIGNMENT_LABEL_SET_EXT;
     Dwg_Object_AECC_ALIGNMENT_PARCEL_NODE *AECC_ALIGNMENT_PARCEL_NODE;
     Dwg_Object_AECC_ALIGNMENT_STYLE *AECC_ALIGNMENT_STYLE;
-    Dwg_Object_AECC_ANNOTATION *AECC_ANNOTATION;
     Dwg_Object_AECC_APPURTENANCE_STYLE *AECC_APPURTENANCE_STYLE;
     Dwg_Object_AECC_ASSEMBLY_STYLE *AECC_ASSEMBLY_STYLE;
-    Dwg_Object_AECC_BAND_STYLE *AECC_BAND_STYLE;
-    Dwg_Object_AECC_BAND_STYLE_SET *AECC_BAND_STYLE_SET;
     Dwg_Object_AECC_BUILDING_SITE_STYLE *AECC_BUILDING_SITE_STYLE;
     Dwg_Object_AECC_CANT_DIAGRAM_VIEW_STYLE *AECC_CANT_DIAGRAM_VIEW_STYLE;
     Dwg_Object_AECC_CATCHMENT_STYLE *AECC_CATCHMENT_STYLE;
-    Dwg_Object_AECC_CIVIL_VIEWPORT_CONFIG *AECC_CIVIL_VIEWPORT_CONFIG;
     Dwg_Object_AECC_CLASS_FOLDER_NODE *AECC_CLASS_FOLDER_NODE;
     Dwg_Object_AECC_CLASS_NODE *AECC_CLASS_NODE;
     Dwg_Object_AECC_CONTOURVIEW *AECC_CONTOURVIEW;
-    Dwg_Object_AECC_CONTOUR_STYLE *AECC_CONTOUR_STYLE;
     Dwg_Object_AECC_CORRIDOR_STYLE *AECC_CORRIDOR_STYLE;
-    Dwg_Object_AECC_CSV_VIEWPORT_CONFIG *AECC_CSV_VIEWPORT_CONFIG;
-    Dwg_Object_AECC_DBMARKER_STYLE_BLOCK_MAP *AECC_DBMARKER_STYLE_BLOCK_MAP;
-    Dwg_Object_AECC_DB_CFDBDATA *AECC_DB_CFDBDATA;
-    Dwg_Object_AECC_DB_CFDB_BOUNDED_VOL_SURFACE *AECC_DB_CFDB_BOUNDED_VOL_SURFACE;
-    Dwg_Object_AECC_DB_CFDB_VOLUME_SET *AECC_DB_CFDB_VOLUME_SET;
-    Dwg_Object_AECC_DB_CFDB_VOLUME_SURFACE *AECC_DB_CFDB_VOLUME_SURFACE;
-    Dwg_Object_AECC_DB_FIXED_ARC_HLPT *AECC_DB_FIXED_ARC_HLPT;
-    Dwg_Object_AECC_DB_FIXED_PARABOLA_HLPT *AECC_DB_FIXED_PARABOLA_HLPT;
-    Dwg_Object_AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK *AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK;
-    Dwg_Object_AECC_DB_FLOAT_TANGENT_GRADELEN *AECC_DB_FLOAT_TANGENT_GRADELEN;
-    Dwg_Object_AECC_DICT_RECORD *AECC_DICT_RECORD;
-    Dwg_Object_AECC_DISP_REP *AECC_DISP_REP;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT *AECC_DISP_REP_ALIGNMENT;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_CANT_LABEL_GROUP *AECC_DISP_REP_ALIGNMENT_CANT_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_CSV *AECC_DISP_REP_ALIGNMENT_CSV;
@@ -11289,7 +11153,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_INDEXED_PI_LABEL *AECC_DISP_REP_ALIGNMENT_INDEXED_PI_LABEL;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_MINOR_STATION_LABEL_GROUP *AECC_DISP_REP_ALIGNMENT_MINOR_STATION_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_PI_LABEL *AECC_DISP_REP_ALIGNMENT_PI_LABEL;
-    Dwg_Object_AECC_DISP_REP_ALIGNMENT_PI_LABELING *AECC_DISP_REP_ALIGNMENT_PI_LABELING;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_SPIRAL_LABEL *AECC_DISP_REP_ALIGNMENT_SPIRAL_LABEL;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_STAEQU_LABEL_GROUP *AECC_DISP_REP_ALIGNMENT_STAEQU_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_ALIGNMENT_STATION_LABEL_GROUP *AECC_DISP_REP_ALIGNMENT_STATION_LABEL_GROUP;
@@ -11319,7 +11182,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_CROSSING_PIPE_PROFILE_LABELING *AECC_DISP_REP_CROSSING_PIPE_PROFILE_LABELING;
     Dwg_Object_AECC_DISP_REP_CROSSING_PRESSURE_PIPE_PROFILE_LABELING *AECC_DISP_REP_CROSSING_PRESSURE_PIPE_PROFILE_LABELING;
     Dwg_Object_AECC_DISP_REP_CSVSTATIONSLIDER *AECC_DISP_REP_CSVSTATIONSLIDER;
-    Dwg_Object_AECC_DISP_REP_CURVE_TABLE *AECC_DISP_REP_CURVE_TABLE;
     Dwg_Object_AECC_DISP_REP_FACE *AECC_DISP_REP_FACE;
     Dwg_Object_AECC_DISP_REP_FEATURE *AECC_DISP_REP_FEATURE;
     Dwg_Object_AECC_DISP_REP_FEATURE_LABEL *AECC_DISP_REP_FEATURE_LABEL;
@@ -11349,7 +11211,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_LABELING *AECC_DISP_REP_LABELING;
     Dwg_Object_AECC_DISP_REP_LEGEND_TABLE *AECC_DISP_REP_LEGEND_TABLE;
     Dwg_Object_AECC_DISP_REP_LINE_BETWEEN_POINTS_LABEL *AECC_DISP_REP_LINE_BETWEEN_POINTS_LABEL;
-    Dwg_Object_AECC_DISP_REP_LINE_TABLE *AECC_DISP_REP_LINE_TABLE;
     Dwg_Object_AECC_DISP_REP_LOTLINE_CSV *AECC_DISP_REP_LOTLINE_CSV;
     Dwg_Object_AECC_DISP_REP_MASSHAULLINE *AECC_DISP_REP_MASSHAULLINE;
     Dwg_Object_AECC_DISP_REP_MASS_HAUL_VIEW *AECC_DISP_REP_MASS_HAUL_VIEW;
@@ -11376,7 +11237,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_POINT_GROUP *AECC_DISP_REP_POINT_GROUP;
     Dwg_Object_AECC_DISP_REP_POINT_TABLE *AECC_DISP_REP_POINT_TABLE;
     Dwg_Object_AECC_DISP_REP_PRESSUREPIPENETWORK *AECC_DISP_REP_PRESSUREPIPENETWORK;
-    Dwg_Object_AECC_DISP_REP_PRESSURE_PART_CSV *AECC_DISP_REP_PRESSURE_PART_CSV;
     Dwg_Object_AECC_DISP_REP_PRESSURE_PART_TABLE *AECC_DISP_REP_PRESSURE_PART_TABLE;
     Dwg_Object_AECC_DISP_REP_PRESSURE_PIPE *AECC_DISP_REP_PRESSURE_PIPE;
     Dwg_Object_AECC_DISP_REP_PRESSURE_PIPE_CSV *AECC_DISP_REP_PRESSURE_PIPE_CSV;
@@ -11427,7 +11287,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_SUBASSEMBLY *AECC_DISP_REP_SUBASSEMBLY;
     Dwg_Object_AECC_DISP_REP_SUPERELEVATION_BAND_LABEL_GROUP *AECC_DISP_REP_SUPERELEVATION_BAND_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_SUPERELEVATION_DIAGRAM_VIEW *AECC_DISP_REP_SUPERELEVATION_DIAGRAM_VIEW;
-    Dwg_Object_AECC_DISP_REP_SURFACE *AECC_DISP_REP_SURFACE;
     Dwg_Object_AECC_DISP_REP_SURFACE_CONTOUR_LABEL_GROUP *AECC_DISP_REP_SURFACE_CONTOUR_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_SURFACE_ELEVATION_LABEL *AECC_DISP_REP_SURFACE_ELEVATION_LABEL;
     Dwg_Object_AECC_DISP_REP_SURFACE_SLOPE_LABEL *AECC_DISP_REP_SURFACE_SLOPE_LABEL;
@@ -11452,12 +11311,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_DISP_REP_VERTICALGEOMETRY_BAND_LABEL_GROUP *AECC_DISP_REP_VERTICALGEOMETRY_BAND_LABEL_GROUP;
     Dwg_Object_AECC_DISP_REP_VIEWFRAME_LABELING *AECC_DISP_REP_VIEWFRAME_LABELING;
     Dwg_Object_AECC_DISP_REP_VIEW_FRAME *AECC_DISP_REP_VIEW_FRAME;
-    Dwg_Object_AECC_ENTITYCIRCLEINFOS *AECC_ENTITYCIRCLEINFOS;
-    Dwg_Object_AECC_ENTITYEXTENDPARAM *AECC_ENTITYEXTENDPARAM;
-    Dwg_Object_AECC_EXTERNAL_REFERENCE *AECC_EXTERNAL_REFERENCE;
-    Dwg_Object_AECC_EXTERNAL_REFERENCE_NODE *AECC_EXTERNAL_REFERENCE_NODE;
-    Dwg_Object_AECC_EXTRAPOLATE_SURFACE_OP_OBJECT *AECC_EXTRAPOLATE_SURFACE_OP_OBJECT;
-    Dwg_Object_AECC_FCCL_INFOS *AECC_FCCL_INFOS;
     Dwg_Object_AECC_FEATURELINE_STYLE *AECC_FEATURELINE_STYLE;
     Dwg_Object_AECC_FEATURE_STYLE *AECC_FEATURE_STYLE;
     Dwg_Object_AECC_FITTING_STYLE *AECC_FITTING_STYLE;
@@ -11467,58 +11320,32 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_GRADING_CRITERIA_SET *AECC_GRADING_CRITERIA_SET;
     Dwg_Object_AECC_GRADING_GROUP *AECC_GRADING_GROUP;
     Dwg_Object_AECC_GRADING_STYLE *AECC_GRADING_STYLE;
-    Dwg_Object_AECC_GRAPH_STYLE *AECC_GRAPH_STYLE;
     Dwg_Object_AECC_IMPORT_STORM_SEWER_DEFAULTS *AECC_IMPORT_STORM_SEWER_DEFAULTS;
     Dwg_Object_AECC_INTERFERENCE_STYLE *AECC_INTERFERENCE_STYLE;
     Dwg_Object_AECC_INTERSECTION_STYLE *AECC_INTERSECTION_STYLE;
-    Dwg_Object_AECC_LABEL_BLOCK_STYLE *AECC_LABEL_BLOCK_STYLE;
-    Dwg_Object_AECC_LABEL_COLLECTOR_STYLE *AECC_LABEL_COLLECTOR_STYLE;
     Dwg_Object_AECC_LABEL_NODE *AECC_LABEL_NODE;
     Dwg_Object_AECC_LABEL_RADIAL_LINE_STYLE *AECC_LABEL_RADIAL_LINE_STYLE;
-    Dwg_Object_AECC_LABEL_STYLE *AECC_LABEL_STYLE;
     Dwg_Object_AECC_LABEL_TEXT_ITERATOR_CURVE_OR_SPIRAL_STYLE *AECC_LABEL_TEXT_ITERATOR_CURVE_OR_SPIRAL_STYLE;
     Dwg_Object_AECC_LABEL_TEXT_ITERATOR_STYLE *AECC_LABEL_TEXT_ITERATOR_STYLE;
-    Dwg_Object_AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE *AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE;
-    Dwg_Object_AECC_LABEL_TEXT_STYLE *AECC_LABEL_TEXT_STYLE;
-    Dwg_Object_AECC_LABEL_TICK_STYLE *AECC_LABEL_TICK_STYLE;
     Dwg_Object_AECC_LABEL_VECTOR_ARROW_STYLE *AECC_LABEL_VECTOR_ARROW_STYLE;
     Dwg_Object_AECC_LEGEND_TABLE_STYLE *AECC_LEGEND_TABLE_STYLE;
-    Dwg_Object_AECC_LOCAL_COORDINATE_SYSTEM *AECC_LOCAL_COORDINATE_SYSTEM;
-    Dwg_Object_AECC_MAPCHECK *AECC_MAPCHECK;
-    Dwg_Object_AECC_MARKER_STYLE *AECC_MARKER_STYLE;
     Dwg_Object_AECC_MASS_HAUL_LINE_STYLE *AECC_MASS_HAUL_LINE_STYLE;
     Dwg_Object_AECC_MASS_HAUL_VIEW_STYLE *AECC_MASS_HAUL_VIEW_STYLE;
     Dwg_Object_AECC_MATCHLINE_STYLE *AECC_MATCHLINE_STYLE;
     Dwg_Object_AECC_MATERIAL_STYLE *AECC_MATERIAL_STYLE;
-    Dwg_Object_AECC_NAME_TEMPLATES_NODE *AECC_NAME_TEMPLATES_NODE;
-    Dwg_Object_AECC_NAME_TEMPLATES_ROOT *AECC_NAME_TEMPLATES_ROOT;
     Dwg_Object_AECC_NETWORK_PART_CATALOG_DEF_NODE *AECC_NETWORK_PART_CATALOG_DEF_NODE;
-    Dwg_Object_AECC_NETWORK_PART_DEF *AECC_NETWORK_PART_DEF;
     Dwg_Object_AECC_NETWORK_PART_FAMILY_ITEM *AECC_NETWORK_PART_FAMILY_ITEM;
     Dwg_Object_AECC_NETWORK_PART_LIST *AECC_NETWORK_PART_LIST;
-    Dwg_Object_AECC_NETWORK_PART_RULES *AECC_NETWORK_PART_RULES;
-    Dwg_Object_AECC_NETWORK_PIPE_RUNS *AECC_NETWORK_PIPE_RUNS;
     Dwg_Object_AECC_NETWORK_RULE *AECC_NETWORK_RULE;
-    Dwg_Object_AECC_NOTIFICATIONINFOS *AECC_NOTIFICATIONINFOS;
-    Dwg_Object_AECC_OBJECT *AECC_OBJECT;
     Dwg_Object_AECC_PARCEL_NODE *AECC_PARCEL_NODE;
     Dwg_Object_AECC_PARCEL_STYLE *AECC_PARCEL_STYLE;
     Dwg_Object_AECC_PART_PROPERTY_MAPPINGS *AECC_PART_PROPERTY_MAPPINGS;
     Dwg_Object_AECC_PART_SIZE_FILTER *AECC_PART_SIZE_FILTER;
     Dwg_Object_AECC_PIPE_RULES *AECC_PIPE_RULES;
     Dwg_Object_AECC_PIPE_STYLE *AECC_PIPE_STYLE;
-    Dwg_Object_AECC_PIPE_STYLE_BASE *AECC_PIPE_STYLE_BASE;
     Dwg_Object_AECC_PIPE_STYLE_EXTENSION *AECC_PIPE_STYLE_EXTENSION;
-    Dwg_Object_AECC_POINTCLOUD_DATA *AECC_POINTCLOUD_DATA;
-    Dwg_Object_AECC_POINTCLOUD_DATA_IMPL *AECC_POINTCLOUD_DATA_IMPL;
     Dwg_Object_AECC_POINTCLOUD_STYLE *AECC_POINTCLOUD_STYLE;
     Dwg_Object_AECC_POINTVIEW *AECC_POINTVIEW;
-    Dwg_Object_AECC_POINT_DESCRIPTION_KEY2 *AECC_POINT_DESCRIPTION_KEY2;
-    Dwg_Object_AECC_POINT_DESCRIPTION_KEY_SET *AECC_POINT_DESCRIPTION_KEY_SET;
-    Dwg_Object_AECC_POINT_DESCRIPTION_KEY_SET_NODE *AECC_POINT_DESCRIPTION_KEY_SET_NODE;
-    Dwg_Object_AECC_POINT_GROUP_NODE *AECC_POINT_GROUP_NODE;
-    Dwg_Object_AECC_POINT_NODE *AECC_POINT_NODE;
-    Dwg_Object_AECC_POINT_PG *AECC_POINT_PG;
     Dwg_Object_AECC_POINT_STYLE *AECC_POINT_STYLE;
     Dwg_Object_AECC_PRESSURE_PART_LIST *AECC_PRESSURE_PART_LIST;
     Dwg_Object_AECC_PRESSURE_PIPE_STYLE *AECC_PRESSURE_PIPE_STYLE;
@@ -11526,24 +11353,17 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_PROFILE_DESIGN_CHECK_SET *AECC_PROFILE_DESIGN_CHECK_SET;
     Dwg_Object_AECC_PROFILE_LABEL_SET *AECC_PROFILE_LABEL_SET;
     Dwg_Object_AECC_PROFILE_STYLE *AECC_PROFILE_STYLE;
-    Dwg_Object_AECC_PROFILE_VIEW_BAND_STYLE *AECC_PROFILE_VIEW_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_BAND_STYLE_SET *AECC_PROFILE_VIEW_BAND_STYLE_SET;
     Dwg_Object_AECC_PROFILE_VIEW_CANT_BAND_STYLE *AECC_PROFILE_VIEW_CANT_BAND_STYLE;
-    Dwg_Object_AECC_PROFILE_VIEW_COGO_BAND_STYLE *AECC_PROFILE_VIEW_COGO_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_DATA_BAND_STYLE *AECC_PROFILE_VIEW_DATA_BAND_STYLE;
-    Dwg_Object_AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE *AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_HORIZONTAL_GEOMETRY_BAND_STYLE *AECC_PROFILE_VIEW_HORIZONTAL_GEOMETRY_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_PIPE_NETWORK_BAND_STYLE *AECC_PROFILE_VIEW_PIPE_NETWORK_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_PRESSURE_NETWORK_BAND_STYLE *AECC_PROFILE_VIEW_PRESSURE_NETWORK_BAND_STYLE;
-    Dwg_Object_AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE *AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_SECTIONAL_DATA_BAND_STYLE *AECC_PROFILE_VIEW_SECTIONAL_DATA_BAND_STYLE;
-    Dwg_Object_AECC_PROFILE_VIEW_SPEED_BAND_STYLE *AECC_PROFILE_VIEW_SPEED_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_STYLE *AECC_PROFILE_VIEW_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_SUPERELEVATION_DIAGRAM_BAND_STYLE *AECC_PROFILE_VIEW_SUPERELEVATION_DIAGRAM_BAND_STYLE;
     Dwg_Object_AECC_PROFILE_VIEW_VERTICAL_GEOMETRY_BAND_STYLE *AECC_PROFILE_VIEW_VERTICAL_GEOMETRY_BAND_STYLE;
     Dwg_Object_AECC_QUANTITY_TAKEOFF_CRITERIA *AECC_QUANTITY_TAKEOFF_CRITERIA;
-    Dwg_Object_AECC_QUERY_STATEMENT *AECC_QUERY_STATEMENT;
-    Dwg_Object_AECC_REGION_PERSISTENT_REACTOR *AECC_REGION_PERSISTENT_REACTOR;
     Dwg_Object_AECC_ROADWAYLINK_STYLE *AECC_ROADWAYLINK_STYLE;
     Dwg_Object_AECC_ROADWAYMARKER_STYLE *AECC_ROADWAYMARKER_STYLE;
     Dwg_Object_AECC_ROADWAYSHAPE_STYLE *AECC_ROADWAYSHAPE_STYLE;
@@ -11553,7 +11373,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_SAMPLE_LINE_STYLE *AECC_SAMPLE_LINE_STYLE;
     Dwg_Object_AECC_SECTION_LABEL_SET *AECC_SECTION_LABEL_SET;
     Dwg_Object_AECC_SECTION_STYLE *AECC_SECTION_STYLE;
-    Dwg_Object_AECC_SECTION_VIEW_BAND_STYLE *AECC_SECTION_VIEW_BAND_STYLE;
     Dwg_Object_AECC_SECTION_VIEW_BAND_STYLE_SET *AECC_SECTION_VIEW_BAND_STYLE_SET;
     Dwg_Object_AECC_SECTION_VIEW_DATA_BAND_STYLE *AECC_SECTION_VIEW_DATA_BAND_STYLE;
     Dwg_Object_AECC_SECTION_VIEW_ROAD_SURFACE_BAND_STYLE *AECC_SECTION_VIEW_ROAD_SURFACE_BAND_STYLE;
@@ -11564,8 +11383,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_STATION_FORMAT_STYLE *AECC_STATION_FORMAT_STYLE;
     Dwg_Object_AECC_STRUCTURE_RULES *AECC_STRUCTURE_RULES;
     Dwg_Object_AECC_STUCTURE_STYLE *AECC_STUCTURE_STYLE;
-    Dwg_Object_AECC_STYLE *AECC_STYLE;
-    Dwg_Object_AECC_SUBASSEMBLY_STYLE *AECC_SUBASSEMBLY_STYLE;
     Dwg_Object_AECC_SUPERELEVATION_DIAGRAM_VIEW_STYLE *AECC_SUPERELEVATION_DIAGRAM_VIEW_STYLE;
     Dwg_Object_AECC_SURFACE_STYLE *AECC_SURFACE_STYLE;
     Dwg_Object_AECC_SVFIGURE_STYLE *AECC_SVFIGURE_STYLE;
@@ -11573,39 +11390,26 @@ typedef struct _dwg_object_object
     Dwg_Object_AECC_TABLE_STYLE *AECC_TABLE_STYLE;
     Dwg_Object_AECC_TAG_MANAGER *AECC_TAG_MANAGER;
     Dwg_Object_AECC_TREE_NODE *AECC_TREE_NODE;
-    Dwg_Object_AECC_TREE_NODE_CLONE_HELPER *AECC_TREE_NODE_CLONE_HELPER;
-    Dwg_Object_AECC_USED_PROPERTYSET_PATH_HOST *AECC_USED_PROPERTYSET_PATH_HOST;
-    Dwg_Object_AECC_USER_DEFINED_ATTRIBUTE *AECC_USER_DEFINED_ATTRIBUTE;
     Dwg_Object_AECC_USER_DEFINED_ATTRIBUTE_CLASSIFICATION *AECC_USER_DEFINED_ATTRIBUTE_CLASSIFICATION;
     Dwg_Object_AECC_VALIGNMENT_STYLE_EXTENSION *AECC_VALIGNMENT_STYLE_EXTENSION;
-    Dwg_Object_AECC_VIEWPORT_CONFIG *AECC_VIEWPORT_CONFIG;
-    Dwg_Object_AECC_VIEWPORT_NODE *AECC_VIEWPORT_NODE;
     Dwg_Object_AECC_VIEW_FRAME_STYLE *AECC_VIEW_FRAME_STYLE;
-    Dwg_Object_AECC_XTREE_NODE *AECC_XTREE_NODE;
-    Dwg_Object_AECMX_DB_DISP_REP_DIM_GROUP *AECMX_DB_DISP_REP_DIM_GROUP;
     Dwg_Object_AECS_DISP_PROPS_MEMBER *AECS_DISP_PROPS_MEMBER;
     Dwg_Object_AECS_DISP_PROPS_MEMBER_LOGICAL *AECS_DISP_PROPS_MEMBER_LOGICAL;
     Dwg_Object_AECS_DISP_PROPS_MEMBER_PLAN *AECS_DISP_PROPS_MEMBER_PLAN;
     Dwg_Object_AECS_DISP_PROPS_MEMBER_PLAN_SKETCH *AECS_DISP_PROPS_MEMBER_PLAN_SKETCH;
     Dwg_Object_AECS_DISP_PROPS_MEMBER_PROJECTED *AECS_DISP_PROPS_MEMBER_PROJECTED;
-    Dwg_Object_AECS_DISP_REP_MEMBER *AECS_DISP_REP_MEMBER;
     Dwg_Object_AECS_DISP_REP_MEMBER_ELEVATION_DESIGN *AECS_DISP_REP_MEMBER_ELEVATION_DESIGN;
     Dwg_Object_AECS_DISP_REP_MEMBER_ELEVATION_DETAIL *AECS_DISP_REP_MEMBER_ELEVATION_DETAIL;
     Dwg_Object_AECS_DISP_REP_MEMBER_LOGICAL *AECS_DISP_REP_MEMBER_LOGICAL;
-    Dwg_Object_AECS_DISP_REP_MEMBER_MODEL *AECS_DISP_REP_MEMBER_MODEL;
     Dwg_Object_AECS_DISP_REP_MEMBER_MODEL_DESIGN *AECS_DISP_REP_MEMBER_MODEL_DESIGN;
     Dwg_Object_AECS_DISP_REP_MEMBER_MODEL_DETAIL *AECS_DISP_REP_MEMBER_MODEL_DETAIL;
-    Dwg_Object_AECS_DISP_REP_MEMBER_PLAN *AECS_DISP_REP_MEMBER_PLAN;
     Dwg_Object_AECS_DISP_REP_MEMBER_PLAN_DESIGN *AECS_DISP_REP_MEMBER_PLAN_DESIGN;
     Dwg_Object_AECS_DISP_REP_MEMBER_PLAN_DETAIL *AECS_DISP_REP_MEMBER_PLAN_DETAIL;
     Dwg_Object_AECS_DISP_REP_MEMBER_PLAN_SKETCH *AECS_DISP_REP_MEMBER_PLAN_SKETCH;
-    Dwg_Object_AECS_DISP_REP_MEMBER_PROJECTED *AECS_DISP_REP_MEMBER_PROJECTED;
     Dwg_Object_AECS_MEMBER_NODE_SHAPE *AECS_MEMBER_NODE_SHAPE;
     Dwg_Object_AECS_MEMBER_STYLE *AECS_MEMBER_STYLE;
     Dwg_Object_AEC_2DSECTION_STYLE *AEC_2DSECTION_STYLE;
-    Dwg_Object_AEC_AECDBAREAGROUPDEF *AEC_AECDBAREAGROUPDEF;
     Dwg_Object_AEC_AECDBAREAGROUPSTYLE *AEC_AECDBAREAGROUPSTYLE;
-    Dwg_Object_AEC_AECDBAREAMODIFIER *AEC_AECDBAREAMODIFIER;
     Dwg_Object_AEC_AECDBAREAPROPOSALNAMES *AEC_AECDBAREAPROPOSALNAMES;
     Dwg_Object_AEC_AECDBAREASTYLE *AEC_AECDBAREASTYLE;
     Dwg_Object_AEC_AECDBDISPREPAREA100 *AEC_AECDBDISPREPAREA100;
@@ -11656,35 +11460,7 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_AECDBDISPREPZONE50 *AEC_AECDBDISPREPZONE50;
     Dwg_Object_AEC_AECDBZONEDEF *AEC_AECDBZONEDEF;
     Dwg_Object_AEC_AECDBZONESTYLE *AEC_AECDBZONESTYLE;
-    Dwg_Object_AEC_AECSDBDISPREPMEMBERPLAN100 *AEC_AECSDBDISPREPMEMBERPLAN100;
-    Dwg_Object_AEC_AECSDBDISPREPMEMBERPLAN50 *AEC_AECSDBDISPREPMEMBERPLAN50;
-    Dwg_Object_AEC_ANCHOR *AEC_ANCHOR;
-    Dwg_Object_AEC_ANCHORTOREFFREETRANS *AEC_ANCHORTOREFFREETRANS;
-    Dwg_Object_AEC_ANCHORTOREFFREETRANSOPENING *AEC_ANCHORTOREFFREETRANSOPENING;
-    Dwg_Object_AEC_ANCHOR_BUB_TO_COLGRID *AEC_ANCHOR_BUB_TO_COLGRID;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_CURVE *AEC_ANCHOR_ENT_TO_CURVE;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_ENT *AEC_ANCHOR_ENT_TO_ENT;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY *AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_CELL *AEC_ANCHOR_ENT_TO_LAYOUT_CELL;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_NODE *AEC_ANCHOR_ENT_TO_LAYOUT_NODE;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME *AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_SPACEBOUNDARY *AEC_ANCHOR_ENT_TO_SPACEBOUNDARY;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_STAIR_LANDING *AEC_ANCHOR_ENT_TO_STAIR_LANDING;
-    Dwg_Object_AEC_ANCHOR_ENT_TO_WALL *AEC_ANCHOR_ENT_TO_WALL;
-    Dwg_Object_AEC_ANCHOR_EXTENDED_TAG_TO_ENT *AEC_ANCHOR_EXTENDED_TAG_TO_ENT;
-    Dwg_Object_AEC_ANCHOR_FREE_RAILING_TO_STAIR *AEC_ANCHOR_FREE_RAILING_TO_STAIR;
-    Dwg_Object_AEC_ANCHOR_LEAD_ENT_TO_NODE *AEC_ANCHOR_LEAD_ENT_TO_NODE;
-    Dwg_Object_AEC_ANCHOR_MVB_TO_UCS *AEC_ANCHOR_MVB_TO_UCS;
     Dwg_Object_AEC_ANCHOR_OPENINGBASE_TO_WALL *AEC_ANCHOR_OPENINGBASE_TO_WALL;
-    Dwg_Object_AEC_ANCHOR_POINT_TO_ENT *AEC_ANCHOR_POINT_TO_ENT;
-    Dwg_Object_AEC_ANCHOR_RAILING *AEC_ANCHOR_RAILING;
-    Dwg_Object_AEC_ANCHOR_RAILING_TO_STAIR *AEC_ANCHOR_RAILING_TO_STAIR;
-    Dwg_Object_AEC_ANCHOR_TAG_TO_ENT *AEC_ANCHOR_TAG_TO_ENT;
-    Dwg_Object_AEC_ANCHOR_TO_N_REF *AEC_ANCHOR_TO_N_REF;
-    Dwg_Object_AEC_ANCHOR_TO_REF *AEC_ANCHOR_TO_REF;
-    Dwg_Object_AEC_ANCHOR_WINASSEMBLY_TO_WALL *AEC_ANCHOR_WINASSEMBLY_TO_WALL;
-    Dwg_Object_AEC_BLOCK_REF_PATH *AEC_BLOCK_REF_PATH;
-    Dwg_Object_AEC_BLOCK_REF_PATH_DICT_REC *AEC_BLOCK_REF_PATH_DICT_REC;
     Dwg_Object_AEC_CLASSIFICATION_DEF *AEC_CLASSIFICATION_DEF;
     Dwg_Object_AEC_CLASSIFICATION_SYSTEM_DEF *AEC_CLASSIFICATION_SYSTEM_DEF;
     Dwg_Object_AEC_CLEANUP_GROUP_DEF *AEC_CLEANUP_GROUP_DEF;
@@ -11695,19 +11471,14 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DB_DISP_REP_DIM_GROUP_PLAN100 *AEC_DB_DISP_REP_DIM_GROUP_PLAN100;
     Dwg_Object_AEC_DB_DISP_REP_DIM_GROUP_PLAN50 *AEC_DB_DISP_REP_DIM_GROUP_PLAN50;
     Dwg_Object_AEC_DC_CONTENT *AEC_DC_CONTENT;
-    Dwg_Object_AEC_DICT_RECORD *AEC_DICT_RECORD;
-    Dwg_Object_AEC_DIMGROUP_OVERRIDE_CONTAINER *AEC_DIMGROUP_OVERRIDE_CONTAINER;
     Dwg_Object_AEC_DIM_STYLE *AEC_DIM_STYLE;
     Dwg_Object_AEC_DISPLAYTHEME_STYLE *AEC_DISPLAYTHEME_STYLE;
     Dwg_Object_AEC_DISPREPAECDBDISPREPMASSELEMPLAN100 *AEC_DISPREPAECDBDISPREPMASSELEMPLAN100;
     Dwg_Object_AEC_DISPREPAECDBDISPREPMASSELEMPLAN50 *AEC_DISPREPAECDBDISPREPMASSELEMPLAN50;
-    Dwg_Object_AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON *AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON;
     Dwg_Object_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN100 *AEC_DISPREPAECDBDISPREPMASSGROUPPLAN100;
     Dwg_Object_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN50 *AEC_DISPREPAECDBDISPREPMASSGROUPPLAN50;
     Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLAN100 *AEC_DISPREPAECDBDISPREPOPENINGPLAN100;
     Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLAN50 *AEC_DISPREPAECDBDISPREPOPENINGPLAN50;
-    Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON *AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON;
-    Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED *AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED;
     Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLANREFLECTED *AEC_DISPREPAECDBDISPREPOPENINGPLANREFLECTED;
     Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGSILLPLAN *AEC_DISPREPAECDBDISPREPOPENINGSILLPLAN;
     Dwg_Object_AEC_DISPREPMASSGROUPXSECTION *AEC_DISPREPMASSGROUPXSECTION;
@@ -11721,7 +11492,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISPROPSOPENINGSILLPLAN *AEC_DISPROPSOPENINGSILLPLAN;
     Dwg_Object_AEC_DISPROPSXSECTIONCOMMON *AEC_DISPROPSXSECTIONCOMMON;
     Dwg_Object_AEC_DISPROPSXSECTIONWALL *AEC_DISPROPSXSECTIONWALL;
-    Dwg_Object_AEC_DISP_PROPS *AEC_DISP_PROPS;
     Dwg_Object_AEC_DISP_PROPS_2D_SECTION *AEC_DISP_PROPS_2D_SECTION;
     Dwg_Object_AEC_DISP_PROPS_AREA *AEC_DISP_PROPS_AREA;
     Dwg_Object_AEC_DISP_PROPS_AREAGROUP *AEC_DISP_PROPS_AREAGROUP;
@@ -11735,7 +11505,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_PROPS_DOOR_NOMINAL *AEC_DISP_PROPS_DOOR_NOMINAL;
     Dwg_Object_AEC_DISP_PROPS_DOOR_PLAN_100 *AEC_DISP_PROPS_DOOR_PLAN_100;
     Dwg_Object_AEC_DISP_PROPS_DOOR_PLAN_50 *AEC_DISP_PROPS_DOOR_PLAN_50;
-    Dwg_Object_AEC_DISP_PROPS_DOOR_PLAN_GER *AEC_DISP_PROPS_DOOR_PLAN_GER;
     Dwg_Object_AEC_DISP_PROPS_DOOR_THRESHOLD_PLAN *AEC_DISP_PROPS_DOOR_THRESHOLD_PLAN;
     Dwg_Object_AEC_DISP_PROPS_DOOR_THRESHOLD_SYMBOL_PLAN *AEC_DISP_PROPS_DOOR_THRESHOLD_SYMBOL_PLAN;
     Dwg_Object_AEC_DISP_PROPS_EDITINPLACEPROFILE_MODEL *AEC_DISP_PROPS_EDITINPLACEPROFILE_MODEL;
@@ -11751,10 +11520,8 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_PROPS_MASS_GROUP *AEC_DISP_PROPS_MASS_GROUP;
     Dwg_Object_AEC_DISP_PROPS_MATERIAL *AEC_DISP_PROPS_MATERIAL;
     Dwg_Object_AEC_DISP_PROPS_OPENING *AEC_DISP_PROPS_OPENING;
-    Dwg_Object_AEC_DISP_PROPS_OPENINGBASE *AEC_DISP_PROPS_OPENINGBASE;
     Dwg_Object_AEC_DISP_PROPS_POLYGON_MODEL *AEC_DISP_PROPS_POLYGON_MODEL;
     Dwg_Object_AEC_DISP_PROPS_POLYGON_TRUECOLOUR *AEC_DISP_PROPS_POLYGON_TRUECOLOUR;
-    Dwg_Object_AEC_DISP_PROPS_PROFILEBASED *AEC_DISP_PROPS_PROFILEBASED;
     Dwg_Object_AEC_DISP_PROPS_RAILING_MODEL *AEC_DISP_PROPS_RAILING_MODEL;
     Dwg_Object_AEC_DISP_PROPS_RAILING_PLAN *AEC_DISP_PROPS_RAILING_PLAN;
     Dwg_Object_AEC_DISP_PROPS_ROOF *AEC_DISP_PROPS_ROOF;
@@ -11783,7 +11550,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_PROPS_WINDOW_PLAN_50 *AEC_DISP_PROPS_WINDOW_PLAN_50;
     Dwg_Object_AEC_DISP_PROPS_WINDOW_SILL_PLAN *AEC_DISP_PROPS_WINDOW_SILL_PLAN;
     Dwg_Object_AEC_DISP_PROPS_ZONE *AEC_DISP_PROPS_ZONE;
-    Dwg_Object_AEC_DISP_REP *AEC_DISP_REP;
     Dwg_Object_AEC_DISP_REP_2D_SECTION *AEC_DISP_REP_2D_SECTION;
     Dwg_Object_AEC_DISP_REP_ANCHOR *AEC_DISP_REP_ANCHOR;
     Dwg_Object_AEC_DISP_REP_ANCHOR_BUB_TO_GRID *AEC_DISP_REP_ANCHOR_BUB_TO_GRID;
@@ -11807,7 +11573,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_CEILING_GRID *AEC_DISP_REP_CEILING_GRID;
     Dwg_Object_AEC_DISP_REP_CEILING_GRID_MODEL *AEC_DISP_REP_CEILING_GRID_MODEL;
     Dwg_Object_AEC_DISP_REP_CEILING_GRID_RCP *AEC_DISP_REP_CEILING_GRID_RCP;
-    Dwg_Object_AEC_DISP_REP_CLIP_VOLUME *AEC_DISP_REP_CLIP_VOLUME;
     Dwg_Object_AEC_DISP_REP_CLIP_VOLUME_MODEL *AEC_DISP_REP_CLIP_VOLUME_MODEL;
     Dwg_Object_AEC_DISP_REP_CLIP_VOLUME_PLAN *AEC_DISP_REP_CLIP_VOLUME_PLAN;
     Dwg_Object_AEC_DISP_REP_CLIP_VOLUME_RESULT *AEC_DISP_REP_CLIP_VOLUME_RESULT;
@@ -11816,14 +11581,11 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_COLUMN_GRID_MODEL *AEC_DISP_REP_COLUMN_GRID_MODEL;
     Dwg_Object_AEC_DISP_REP_COLUMN_GRID_RCP *AEC_DISP_REP_COLUMN_GRID_RCP;
     Dwg_Object_AEC_DISP_REP_CONFIG *AEC_DISP_REP_CONFIG;
-    Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_LAYOUT *AEC_DISP_REP_CURTAIN_WALL_LAYOUT;
     Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_MODEL *AEC_DISP_REP_CURTAIN_WALL_LAYOUT_MODEL;
     Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_PLAN *AEC_DISP_REP_CURTAIN_WALL_LAYOUT_PLAN;
-    Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_UNIT *AEC_DISP_REP_CURTAIN_WALL_UNIT;
     Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_UNIT_MODEL *AEC_DISP_REP_CURTAIN_WALL_UNIT_MODEL;
     Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_UNIT_PLAN *AEC_DISP_REP_CURTAIN_WALL_UNIT_PLAN;
     Dwg_Object_AEC_DISP_REP_DISPLAYTHEME *AEC_DISP_REP_DISPLAYTHEME;
-    Dwg_Object_AEC_DISP_REP_DOOR *AEC_DISP_REP_DOOR;
     Dwg_Object_AEC_DISP_REP_DOOR_ELEV *AEC_DISP_REP_DOOR_ELEV;
     Dwg_Object_AEC_DISP_REP_DOOR_MODEL *AEC_DISP_REP_DOOR_MODEL;
     Dwg_Object_AEC_DISP_REP_DOOR_NOMINAL *AEC_DISP_REP_DOOR_NOMINAL;
@@ -11835,17 +11597,14 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_DOOR_THRESHOLD_SYMBOL_PLAN *AEC_DISP_REP_DOOR_THRESHOLD_SYMBOL_PLAN;
     Dwg_Object_AEC_DISP_REP_EDITINPLACEPROFILE *AEC_DISP_REP_EDITINPLACEPROFILE;
     Dwg_Object_AEC_DISP_REP_ENT_REF *AEC_DISP_REP_ENT_REF;
-    Dwg_Object_AEC_DISP_REP_GRID_ASSEMBLY *AEC_DISP_REP_GRID_ASSEMBLY;
     Dwg_Object_AEC_DISP_REP_LAYOUT_CURVE *AEC_DISP_REP_LAYOUT_CURVE;
     Dwg_Object_AEC_DISP_REP_LAYOUT_GRID2D *AEC_DISP_REP_LAYOUT_GRID2D;
     Dwg_Object_AEC_DISP_REP_LAYOUT_GRID3D *AEC_DISP_REP_LAYOUT_GRID3D;
     Dwg_Object_AEC_DISP_REP_MASKBLOCK_REF *AEC_DISP_REP_MASKBLOCK_REF;
     Dwg_Object_AEC_DISP_REP_MASKBLOCK_REF_RCP *AEC_DISP_REP_MASKBLOCK_REF_RCP;
-    Dwg_Object_AEC_DISP_REP_MASS_ELEM *AEC_DISP_REP_MASS_ELEM;
     Dwg_Object_AEC_DISP_REP_MASS_ELEM_MODEL *AEC_DISP_REP_MASS_ELEM_MODEL;
     Dwg_Object_AEC_DISP_REP_MASS_ELEM_RCP *AEC_DISP_REP_MASS_ELEM_RCP;
     Dwg_Object_AEC_DISP_REP_MASS_ELEM_SCHEM *AEC_DISP_REP_MASS_ELEM_SCHEM;
-    Dwg_Object_AEC_DISP_REP_MASS_GROUP *AEC_DISP_REP_MASS_GROUP;
     Dwg_Object_AEC_DISP_REP_MASS_GROUP_MODEL *AEC_DISP_REP_MASS_GROUP_MODEL;
     Dwg_Object_AEC_DISP_REP_MASS_GROUP_PLAN *AEC_DISP_REP_MASS_GROUP_PLAN;
     Dwg_Object_AEC_DISP_REP_MASS_GROUP_RCP *AEC_DISP_REP_MASS_GROUP_RCP;
@@ -11854,20 +11613,13 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_MVBLOCK_REF_MODEL *AEC_DISP_REP_MVBLOCK_REF_MODEL;
     Dwg_Object_AEC_DISP_REP_MVBLOCK_REF_RCP *AEC_DISP_REP_MVBLOCK_REF_RCP;
     Dwg_Object_AEC_DISP_REP_OPENING *AEC_DISP_REP_OPENING;
-    Dwg_Object_AEC_DISP_REP_OPENINGBASE *AEC_DISP_REP_OPENINGBASE;
     Dwg_Object_AEC_DISP_REP_OPENING_MODEL *AEC_DISP_REP_OPENING_MODEL;
-    Dwg_Object_AEC_DISP_REP_POLYGON *AEC_DISP_REP_POLYGON;
     Dwg_Object_AEC_DISP_REP_POLYGON_MODEL *AEC_DISP_REP_POLYGON_MODEL;
     Dwg_Object_AEC_DISP_REP_POLYGON_TRUECOLOUR *AEC_DISP_REP_POLYGON_TRUECOLOUR;
-    Dwg_Object_AEC_DISP_REP_PROFILEBASED *AEC_DISP_REP_PROFILEBASED;
-    Dwg_Object_AEC_DISP_REP_RAILING *AEC_DISP_REP_RAILING;
     Dwg_Object_AEC_DISP_REP_RAILING_MODEL *AEC_DISP_REP_RAILING_MODEL;
     Dwg_Object_AEC_DISP_REP_RAILING_PLAN *AEC_DISP_REP_RAILING_PLAN;
     Dwg_Object_AEC_DISP_REP_RAILING_PLAN_100 *AEC_DISP_REP_RAILING_PLAN_100;
     Dwg_Object_AEC_DISP_REP_RAILING_PLAN_50 *AEC_DISP_REP_RAILING_PLAN_50;
-    Dwg_Object_AEC_DISP_REP_RAILING_PLAN_COMMON *AEC_DISP_REP_RAILING_PLAN_COMMON;
-    Dwg_Object_AEC_DISP_REP_ROOF *AEC_DISP_REP_ROOF;
-    Dwg_Object_AEC_DISP_REP_ROOFSLAB *AEC_DISP_REP_ROOFSLAB;
     Dwg_Object_AEC_DISP_REP_ROOFSLAB_MODEL *AEC_DISP_REP_ROOFSLAB_MODEL;
     Dwg_Object_AEC_DISP_REP_ROOFSLAB_PLAN *AEC_DISP_REP_ROOFSLAB_PLAN;
     Dwg_Object_AEC_DISP_REP_ROOF_MODEL *AEC_DISP_REP_ROOF_MODEL;
@@ -11875,12 +11627,9 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_ROOF_RCP *AEC_DISP_REP_ROOF_RCP;
     Dwg_Object_AEC_DISP_REP_SCHEDULE_TABLE *AEC_DISP_REP_SCHEDULE_TABLE;
     Dwg_Object_AEC_DISP_REP_SET *AEC_DISP_REP_SET;
-    Dwg_Object_AEC_DISP_REP_SLAB *AEC_DISP_REP_SLAB;
     Dwg_Object_AEC_DISP_REP_SLAB_MODEL *AEC_DISP_REP_SLAB_MODEL;
     Dwg_Object_AEC_DISP_REP_SLAB_PLAN *AEC_DISP_REP_SLAB_PLAN;
     Dwg_Object_AEC_DISP_REP_SLICE *AEC_DISP_REP_SLICE;
-    Dwg_Object_AEC_DISP_REP_SPACE *AEC_DISP_REP_SPACE;
-    Dwg_Object_AEC_DISP_REP_SPACE_BOUNDARY *AEC_DISP_REP_SPACE_BOUNDARY;
     Dwg_Object_AEC_DISP_REP_SPACE_BOUNDARY_DIAGRAM *AEC_DISP_REP_SPACE_BOUNDARY_DIAGRAM;
     Dwg_Object_AEC_DISP_REP_SPACE_BOUNDARY_MODEL *AEC_DISP_REP_SPACE_BOUNDARY_MODEL;
     Dwg_Object_AEC_DISP_REP_SPACE_BOUNDARY_PLAN *AEC_DISP_REP_SPACE_BOUNDARY_PLAN;
@@ -11890,23 +11639,18 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_REP_SPACE_PLAN *AEC_DISP_REP_SPACE_PLAN;
     Dwg_Object_AEC_DISP_REP_SPACE_RCP *AEC_DISP_REP_SPACE_RCP;
     Dwg_Object_AEC_DISP_REP_SPACE_VOLUME *AEC_DISP_REP_SPACE_VOLUME;
-    Dwg_Object_AEC_DISP_REP_STAIR *AEC_DISP_REP_STAIR;
     Dwg_Object_AEC_DISP_REP_STAIR_MODEL *AEC_DISP_REP_STAIR_MODEL;
     Dwg_Object_AEC_DISP_REP_STAIR_PLAN *AEC_DISP_REP_STAIR_PLAN;
     Dwg_Object_AEC_DISP_REP_STAIR_PLAN_100 *AEC_DISP_REP_STAIR_PLAN_100;
     Dwg_Object_AEC_DISP_REP_STAIR_PLAN_50 *AEC_DISP_REP_STAIR_PLAN_50;
-    Dwg_Object_AEC_DISP_REP_STAIR_PLAN_COMMON *AEC_DISP_REP_STAIR_PLAN_COMMON;
     Dwg_Object_AEC_DISP_REP_STAIR_PLAN_OVERLAPPING *AEC_DISP_REP_STAIR_PLAN_OVERLAPPING;
     Dwg_Object_AEC_DISP_REP_STAIR_RCP *AEC_DISP_REP_STAIR_RCP;
-    Dwg_Object_AEC_DISP_REP_WALL *AEC_DISP_REP_WALL;
     Dwg_Object_AEC_DISP_REP_WALL_GRAPH *AEC_DISP_REP_WALL_GRAPH;
     Dwg_Object_AEC_DISP_REP_WALL_MODEL *AEC_DISP_REP_WALL_MODEL;
     Dwg_Object_AEC_DISP_REP_WALL_PLAN *AEC_DISP_REP_WALL_PLAN;
     Dwg_Object_AEC_DISP_REP_WALL_RCP *AEC_DISP_REP_WALL_RCP;
     Dwg_Object_AEC_DISP_REP_WALL_SCHEM *AEC_DISP_REP_WALL_SCHEM;
-    Dwg_Object_AEC_DISP_REP_WINDOW *AEC_DISP_REP_WINDOW;
     Dwg_Object_AEC_DISP_REP_WINDOWASSEMBLY_SILL_PLAN *AEC_DISP_REP_WINDOWASSEMBLY_SILL_PLAN;
-    Dwg_Object_AEC_DISP_REP_WINDOW_ASSEMBLY *AEC_DISP_REP_WINDOW_ASSEMBLY;
     Dwg_Object_AEC_DISP_REP_WINDOW_ASSEMBLY_MODEL *AEC_DISP_REP_WINDOW_ASSEMBLY_MODEL;
     Dwg_Object_AEC_DISP_REP_WINDOW_ASSEMBLY_PLAN *AEC_DISP_REP_WINDOW_ASSEMBLY_PLAN;
     Dwg_Object_AEC_DISP_REP_WINDOW_ELEV *AEC_DISP_REP_WINDOW_ELEV;
@@ -11923,11 +11667,9 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_DISP_ROPS_RAILING_PLAN_COMMON *AEC_DISP_ROPS_RAILING_PLAN_COMMON;
     Dwg_Object_AEC_DISP_ROPS_STAIR_PLAN_100 *AEC_DISP_ROPS_STAIR_PLAN_100;
     Dwg_Object_AEC_DISP_ROPS_STAIR_PLAN_50 *AEC_DISP_ROPS_STAIR_PLAN_50;
-    Dwg_Object_AEC_DISP_ROPS_STAIR_PLAN_COMMON *AEC_DISP_ROPS_STAIR_PLAN_COMMON;
     Dwg_Object_AEC_DOOR_STYLE *AEC_DOOR_STYLE;
     Dwg_Object_AEC_ENDCAP_STYLE *AEC_ENDCAP_STYLE;
     Dwg_Object_AEC_FRAME_DEF *AEC_FRAME_DEF;
-    Dwg_Object_AEC_GRID_ASSEMBLY_STYLE *AEC_GRID_ASSEMBLY_STYLE;
     Dwg_Object_AEC_LAYERKEY_STYLE *AEC_LAYERKEY_STYLE;
     Dwg_Object_AEC_LIST_DEF *AEC_LIST_DEF;
     Dwg_Object_AEC_LIST_ITEM *AEC_LIST_ITEM;
@@ -11935,14 +11677,10 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_MASS_ELEM_STYLE *AEC_MASS_ELEM_STYLE;
     Dwg_Object_AEC_MATERIAL_DEF *AEC_MATERIAL_DEF;
     Dwg_Object_AEC_MVBLOCK_DEF *AEC_MVBLOCK_DEF;
-    Dwg_Object_AEC_OBJECT *AEC_OBJECT;
-    Dwg_Object_AEC_OBJECT_GEOMETRY_VERSION_CONTAINER *AEC_OBJECT_GEOMETRY_VERSION_CONTAINER;
     Dwg_Object_AEC_POLYGON_STYLE *AEC_POLYGON_STYLE;
     Dwg_Object_AEC_PROFILE_DEF *AEC_PROFILE_DEF;
     Dwg_Object_AEC_PROPERTY_SET_DEF *AEC_PROPERTY_SET_DEF;
-    Dwg_Object_AEC_PROP_SET_OVERRIDE_CONTAINER *AEC_PROP_SET_OVERRIDE_CONTAINER;
     Dwg_Object_AEC_RAILING_STYLE *AEC_RAILING_STYLE;
-    Dwg_Object_AEC_REF_DOC *AEC_REF_DOC;
     Dwg_Object_AEC_ROOFSLABEDGE_STYLE *AEC_ROOFSLABEDGE_STYLE;
     Dwg_Object_AEC_ROOFSLAB_STYLE *AEC_ROOFSLAB_STYLE;
     Dwg_Object_AEC_SCHEDULE_DATA_FORMAT *AEC_SCHEDULE_DATA_FORMAT;
@@ -11952,13 +11690,11 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_SPACE_STYLES *AEC_SPACE_STYLES;
     Dwg_Object_AEC_STAIR_STYLE *AEC_STAIR_STYLE;
     Dwg_Object_AEC_STAIR_WINDER_STYLE *AEC_STAIR_WINDER_STYLE;
-    Dwg_Object_AEC_STAIR_WINDER_TYPE *AEC_STAIR_WINDER_TYPE;
     Dwg_Object_AEC_STAIR_WINDER_TYPE_BALANCED *AEC_STAIR_WINDER_TYPE_BALANCED;
     Dwg_Object_AEC_STAIR_WINDER_TYPE_MANUAL *AEC_STAIR_WINDER_TYPE_MANUAL;
     Dwg_Object_AEC_STAIR_WINDER_TYPE_SINGLE_POINT *AEC_STAIR_WINDER_TYPE_SINGLE_POINT;
     Dwg_Object_AEC_STDSIZE_OPENINGS *AEC_STDSIZE_OPENINGS;
     Dwg_Object_AEC_TEXT_NOTE *AEC_TEXT_NOTE;
-    Dwg_Object_AEC_VARS *AEC_VARS;
     Dwg_Object_AEC_VARS_ARCHBASE *AEC_VARS_ARCHBASE;
     Dwg_Object_AEC_VARS_DWG_SETUP *AEC_VARS_DWG_SETUP;
     Dwg_Object_AEC_VARS_MUNICH *AEC_VARS_MUNICH;
@@ -11968,19 +11704,396 @@ typedef struct _dwg_object_object
     Dwg_Object_AEC_WINDOW_ASSEMBLY_STYLE *AEC_WINDOW_ASSEMBLY_STYLE;
     Dwg_Object_AEC_WINDOW_STYLE *AEC_WINDOW_STYLE;
     Dwg_Object_AMCONTEXTMGR *AMCONTEXTMGR;
-    Dwg_Object_AMDTEDGELIBOBJECT *AMDTEDGELIBOBJECT;
-    Dwg_Object_AMDTEDGELIBRARY *AMDTEDGELIBRARY;
     Dwg_Object_AMDTEDGESTANDARDDIN *AMDTEDGESTANDARDDIN;
     Dwg_Object_AMDTEDGESTANDARDDIN13715 *AMDTEDGESTANDARDDIN13715;
+    Dwg_Object_AMDTEDGESTANDARDISO *AMDTEDGESTANDARDISO;
+    Dwg_Object_AMDTEDGESTANDARDISO13715 *AMDTEDGESTANDARDISO13715;
+    Dwg_Object_AMDTFORMULAUPDATEDISPATCHER *AMDTFORMULAUPDATEDISPATCHER;
+    Dwg_Object_AMDTNOTETEMPLATEDB *AMDTNOTETEMPLATEDB;
+    Dwg_Object_AMDTSYSATTR *AMDTSYSATTR;
+    Dwg_Object_AMGOBJPROPCFG *AMGOBJPROPCFG;
+    Dwg_Object_AMGSETTINGSOBJ *AMGSETTINGSOBJ;
+    Dwg_Object_AMIMASTER *AMIMASTER;
+    Dwg_Object_AM_DRAWING_MGR *AM_DRAWING_MGR;
+    Dwg_Object_AM_DWGMGR_NAME *AM_DWGMGR_NAME;
+    Dwg_Object_AM_DWG_DOCUMENT *AM_DWG_DOCUMENT;
+    Dwg_Object_AM_DWG_SHEET *AM_DWG_SHEET;
+    Dwg_Object_AM_VIEWDIMPARMAP *AM_VIEWDIMPARMAP;
+    Dwg_Object_ASSOC3POINTANGULARDIMACTIONBODY *ASSOC3POINTANGULARDIMACTIONBODY;
+    Dwg_Object_ASSOCACTION *ASSOCACTION;
+    Dwg_Object_ASSOCACTIONPARAM *ASSOCACTIONPARAM;
+    Dwg_Object_ASSOCALIGNEDDIMACTIONBODY *ASSOCALIGNEDDIMACTIONBODY;
+    Dwg_Object_ASSOCARRAYACTIONBODY *ASSOCARRAYACTIONBODY;
+    Dwg_Object_ASSOCASMBODYACTIONPARAM *ASSOCASMBODYACTIONPARAM;
+    Dwg_Object_ASSOCBLENDSURFACEACTIONBODY *ASSOCBLENDSURFACEACTIONBODY;
+    Dwg_Object_ASSOCCOMPOUNDACTIONPARAM *ASSOCCOMPOUNDACTIONPARAM;
+    Dwg_Object_ASSOCEDGEACTIONPARAM *ASSOCEDGEACTIONPARAM;
+    Dwg_Object_ASSOCEXTENDSURFACEACTIONBODY *ASSOCEXTENDSURFACEACTIONBODY;
+    Dwg_Object_ASSOCEXTRUDEDSURFACEACTIONBODY *ASSOCEXTRUDEDSURFACEACTIONBODY;
+    Dwg_Object_ASSOCFACEACTIONPARAM *ASSOCFACEACTIONPARAM;
+    Dwg_Object_ASSOCFILLETSURFACEACTIONBODY *ASSOCFILLETSURFACEACTIONBODY;
+    Dwg_Object_ASSOCLOFTEDSURFACEACTIONBODY *ASSOCLOFTEDSURFACEACTIONBODY;
+    Dwg_Object_ASSOCNETWORKSURFACEACTIONBODY *ASSOCNETWORKSURFACEACTIONBODY;
+    Dwg_Object_ASSOCOBJECTACTIONPARAM *ASSOCOBJECTACTIONPARAM;
+    Dwg_Object_ASSOCOFFSETSURFACEACTIONBODY *ASSOCOFFSETSURFACEACTIONBODY;
+    Dwg_Object_ASSOCOSNAPPOINTREFACTIONPARAM *ASSOCOSNAPPOINTREFACTIONPARAM;
+    Dwg_Object_ASSOCPATCHSURFACEACTIONBODY *ASSOCPATCHSURFACEACTIONBODY;
+    Dwg_Object_ASSOCPATHACTIONPARAM *ASSOCPATHACTIONPARAM;
+    Dwg_Object_ASSOCPERSSUBENTMANAGER *ASSOCPERSSUBENTMANAGER;
+    Dwg_Object_ASSOCPLANESURFACEACTIONBODY *ASSOCPLANESURFACEACTIONBODY;
+    Dwg_Object_ASSOCPOINTREFACTIONPARAM *ASSOCPOINTREFACTIONPARAM;
+    Dwg_Object_ASSOCREVOLVEDSURFACEACTIONBODY *ASSOCREVOLVEDSURFACEACTIONBODY;
+    Dwg_Object_ASSOCSWEPTSURFACEACTIONBODY *ASSOCSWEPTSURFACEACTIONBODY;
+    Dwg_Object_ASSOCTRIMSURFACEACTIONBODY *ASSOCTRIMSURFACEACTIONBODY;
+    Dwg_Object_ASSOCVERTEXACTIONPARAM *ASSOCVERTEXACTIONPARAM;
+    Dwg_Object_BLOCKALIGNEDCONSTRAINTPARAMETER *BLOCKALIGNEDCONSTRAINTPARAMETER;
+    Dwg_Object_BLOCKANGULARCONSTRAINTPARAMETER *BLOCKANGULARCONSTRAINTPARAMETER;
+    Dwg_Object_BLOCKARRAYACTION *BLOCKARRAYACTION;
+    Dwg_Object_BLOCKDIAMETRICCONSTRAINTPARAMETER *BLOCKDIAMETRICCONSTRAINTPARAMETER;
+    Dwg_Object_BLOCKLINEARCONSTRAINTPARAMETER *BLOCKLINEARCONSTRAINTPARAMETER;
+    Dwg_Object_BLOCKLINEARPARAMETER *BLOCKLINEARPARAMETER;
+    Dwg_Object_BLOCKLOOKUPACTION *BLOCKLOOKUPACTION;
+    Dwg_Object_BLOCKLOOKUPPARAMETER *BLOCKLOOKUPPARAMETER;
+    Dwg_Object_BLOCKPOINTPARAMETER *BLOCKPOINTPARAMETER;
+    Dwg_Object_BLOCKPOLARGRIP *BLOCKPOLARGRIP;
+    Dwg_Object_BLOCKPOLARPARAMETER *BLOCKPOLARPARAMETER;
+    Dwg_Object_BLOCKPOLARSTRETCHACTION *BLOCKPOLARSTRETCHACTION;
+    Dwg_Object_BLOCKRADIALCONSTRAINTPARAMETER *BLOCKRADIALCONSTRAINTPARAMETER;
+    Dwg_Object_BLOCKROTATIONPARAMETER *BLOCKROTATIONPARAMETER;
+    Dwg_Object_BLOCKSTRETCHACTION *BLOCKSTRETCHACTION;
+    Dwg_Object_BLOCKUSERPARAMETER *BLOCKUSERPARAMETER;
+    Dwg_Object_BLOCKVISIBILITYPARAMETER *BLOCKVISIBILITYPARAMETER;
+    Dwg_Object_BLOCKXYGRIP *BLOCKXYGRIP;
+    Dwg_Object_BLOCKXYPARAMETER *BLOCKXYPARAMETER;
+    Dwg_Object_BREAKDATA *BREAKDATA;
+    Dwg_Object_BREAKPOINTREF *BREAKPOINTREF;
+    Dwg_Object_CAMSSTRUCTBTNSTATE *CAMSSTRUCTBTNSTATE;
+    Dwg_Object_DATALINK *DATALINK;
+    Dwg_Object_DATATABLE *DATATABLE;
+    Dwg_Object_DBCOLOR *DBCOLOR;
+    Dwg_Object_DYNAMICBLOCKPROXYNODE *DYNAMICBLOCKPROXYNODE;
+    Dwg_Object_FCFOBJECTCONTEXTDATA *FCFOBJECTCONTEXTDATA;
+    Dwg_Object_GRADIENT_BACKGROUND *GRADIENT_BACKGROUND;
+    Dwg_Object_GROUND_PLANE_BACKGROUND *GROUND_PLANE_BACKGROUND;
+    Dwg_Object_IBL_BACKGROUND *IBL_BACKGROUND;
+    Dwg_Object_IMAGE_BACKGROUND *IMAGE_BACKGROUND;
+    Dwg_Object_LIGHTLIST *LIGHTLIST;
+    Dwg_Object_MENTALRAYRENDERSETTINGS *MENTALRAYRENDERSETTINGS;
+    Dwg_Object_MLEADEROBJECTCONTEXTDATA *MLEADEROBJECTCONTEXTDATA;
+    Dwg_Object_MTEXTATTRIBUTEOBJECTCONTEXTDATA *MTEXTATTRIBUTEOBJECTCONTEXTDATA;
+    Dwg_Object_NEWSTDPARTPARLIST *NEWSTDPARTPARLIST;
+    Dwg_Object_OBJECT_PTR *OBJECT_PTR;
+    Dwg_Object_PARTIAL_VIEWING_INDEX *PARTIAL_VIEWING_INDEX;
+    Dwg_Object_PERSUBENTMGR *PERSUBENTMGR;
+    Dwg_Object_POINTCLOUDCOLORMAP *POINTCLOUDCOLORMAP;
+    Dwg_Object_POINTCLOUDDEF *POINTCLOUDDEF;
+    Dwg_Object_POINTCLOUDDEFEX *POINTCLOUDDEFEX;
+    Dwg_Object_POINTCLOUDDEF_REACTOR *POINTCLOUDDEF_REACTOR;
+    Dwg_Object_POINTCLOUDDEF_REACTOR_EX *POINTCLOUDDEF_REACTOR_EX;
+    Dwg_Object_PROXY_OBJECT *PROXY_OBJECT;
+    Dwg_Object_RAPIDRTRENDERSETTINGS *RAPIDRTRENDERSETTINGS;
+    Dwg_Object_RENDERENTRY *RENDERENTRY;
+    Dwg_Object_RENDERGLOBAL *RENDERGLOBAL;
+    Dwg_Object_RENDERSETTINGS *RENDERSETTINGS;
+    Dwg_Object_SECTION_SETTINGS *SECTION_SETTINGS;
+    Dwg_Object_SKYLIGHT_BACKGROUND *SKYLIGHT_BACKGROUND;
+    Dwg_Object_SOLID_BACKGROUND *SOLID_BACKGROUND;
+    Dwg_Object_SPATIAL_INDEX *SPATIAL_INDEX;
+    Dwg_Object_TABLECONTENT *TABLECONTENT;
+    Dwg_Object_ASSOCARRAYMODIFYPARAMETERS *ASSOCARRAYMODIFYPARAMETERS;
+    Dwg_Object_ASSOCARRAYPATHPARAMETERS *ASSOCARRAYPATHPARAMETERS;
+    Dwg_Object_ASSOCARRAYPOLARPARAMETERS *ASSOCARRAYPOLARPARAMETERS;
+    Dwg_Object_ASSOCARRAYRECTANGULARPARAMETERS *ASSOCARRAYRECTANGULARPARAMETERS;
+    /* debugging */
+    Dwg_Object_ACAMCONTEXT *ACAMCONTEXT;
+    Dwg_Object_ACAMCONTEXTMODELER *ACAMCONTEXTMODELER;
+    Dwg_Object_ACAMGBOMSTANDARDBSI *ACAMGBOMSTANDARDBSI;
+    Dwg_Object_ACAMGBOMSTANDARDGB *ACAMGBOMSTANDARDGB;
+    Dwg_Object_ACAMGBOMSTANDARDGOST *ACAMGBOMSTANDARDGOST;
+    Dwg_Object_ACAMGBOMSTANDARDJIS *ACAMGBOMSTANDARDJIS;
+    Dwg_Object_ACAMGFILTERDAT *ACAMGFILTERDAT;
+    Dwg_Object_ACAMGFILTEREDHOLECHART *ACAMGFILTEREDHOLECHART;
+    Dwg_Object_ACAMGHOLECHARTSTANDARDANSI *ACAMGHOLECHARTSTANDARDANSI;
+    Dwg_Object_ACAMGHOLECHARTSTANDARDBSI *ACAMGHOLECHARTSTANDARDBSI;
+    Dwg_Object_ACAMGHOLECHARTSTANDARDGB *ACAMGHOLECHARTSTANDARDGB;
+    Dwg_Object_ACAMGHOLECHARTSTANDARDGOST *ACAMGHOLECHARTSTANDARDGOST;
+    Dwg_Object_ACAMGHOLECHARTSTANDARDJIS *ACAMGHOLECHARTSTANDARDJIS;
+    Dwg_Object_ACDBCYLINDERRES *ACDBCYLINDERRES;
+    Dwg_Object_ACDBDATTGTRES *ACDBDATTGTRES;
+    Dwg_Object_ACDBELLIPSERES *ACDBELLIPSERES;
+    Dwg_Object_ACDBFCFRES *ACDBFCFRES;
+    Dwg_Object_ACDBNURBCURVERES *ACDBNURBCURVERES;
+    Dwg_Object_ACDBOPPOLYLINERES *ACDBOPPOLYLINERES;
+    Dwg_Object_ACDBPOINTRES *ACDBPOINTRES;
+    Dwg_Object_ACDBPOLYLINERES *ACDBPOLYLINERES;
+    Dwg_Object_ACDBRESOBJECT *ACDBRESOBJECT;
+    Dwg_Object_ACDBSOLCIRCARCRES *ACDBSOLCIRCARCRES;
+    Dwg_Object_ACDBSOLELLIPEDGERES *ACDBSOLELLIPEDGERES;
+    Dwg_Object_ACDBSOLLINEDGRES *ACDBSOLLINEDGRES;
+    Dwg_Object_ACDBSOLPLANERES *ACDBSOLPLANERES;
+    Dwg_Object_ACDBSOLSPLINEEDGERES *ACDBSOLSPLINEEDGERES;
+    Dwg_Object_ACDMBODYINSTANCEDATA *ACDMBODYINSTANCEDATA;
+    Dwg_Object_ACDMDISPLAYATTRIBS *ACDMDISPLAYATTRIBS;
+    Dwg_Object_ACDMPARTVIEWDATA *ACDMPARTVIEWDATA;
+    Dwg_Object_ACGREFACADMASTER *ACGREFACADMASTER;
+    Dwg_Object_ACIMDBLSTATICVAR *ACIMDBLSTATICVAR;
+    Dwg_Object_ACIMINTSTATICVAR *ACIMINTSTATICVAR;
+    Dwg_Object_ACIMSTATICVAR *ACIMSTATICVAR;
+    Dwg_Object_ACIMSTRSTATICVAR *ACIMSTRSTATICVAR;
+    Dwg_Object_ACMANOOTATIONVIEWSTANDARDBSI *ACMANOOTATIONVIEWSTANDARDBSI;
+    Dwg_Object_ACMANOOTATIONVIEWSTANDARDGB *ACMANOOTATIONVIEWSTANDARDGB;
+    Dwg_Object_ACMANOOTATIONVIEWSTANDARDJIS *ACMANOOTATIONVIEWSTANDARDJIS;
+    Dwg_Object_ACMCENTERLINESTANDARDBSI *ACMCENTERLINESTANDARDBSI;
+    Dwg_Object_ACMCENTERLINESTANDARDGB *ACMCENTERLINESTANDARDGB;
+    Dwg_Object_ACMCENTERLINESTANDARDJIS *ACMCENTERLINESTANDARDJIS;
+    Dwg_Object_ACMDATAENTRY *ACMDATAENTRY;
+    Dwg_Object_ACMDATAENTRYPART *ACMDATAENTRYPART;
+    Dwg_Object_ACMDATUMSTANDARDBSI *ACMDATUMSTANDARDBSI;
+    Dwg_Object_ACMDATUMSTANDARDBSI2013 *ACMDATUMSTANDARDBSI2013;
+    Dwg_Object_ACMDATUMSTANDARDCSN2013 *ACMDATUMSTANDARDCSN2013;
+    Dwg_Object_ACMDATUMSTANDARDGB *ACMDATUMSTANDARDGB;
+    Dwg_Object_ACMDATUMSTANDARDGOST *ACMDATUMSTANDARDGOST;
+    Dwg_Object_ACMDATUMSTANDARDISO2012 *ACMDATUMSTANDARDISO2012;
+    Dwg_Object_ACMDATUMSTANDARDJIS *ACMDATUMSTANDARDJIS;
+    Dwg_Object_ACMDETAILSTANDARDBSI *ACMDETAILSTANDARDBSI;
+    Dwg_Object_ACMDETAILSTANDARDGB *ACMDETAILSTANDARDGB;
+    Dwg_Object_ACMDETAILSTANDARDGOST *ACMDETAILSTANDARDGOST;
+    Dwg_Object_ACMDETAILSTANDARDJIS *ACMDETAILSTANDARDJIS;
+    Dwg_Object_ACMDIMBREAKPERSREACTOR *ACMDIMBREAKPERSREACTOR;
+    Dwg_Object_ACMECOMMANDHISTORY *ACMECOMMANDHISTORY;
+    Dwg_Object_ACMEDGRAPH *ACMEDGRAPH;
+    Dwg_Object_ACMEDGRNODE *ACMEDGRNODE;
+    Dwg_Object_ACMESCOPE *ACMESCOPE;
+    Dwg_Object_ACMESTATEMGR *ACMESTATEMGR;
+    Dwg_Object_ACMFCFSTANDARDANSI82 *ACMFCFSTANDARDANSI82;
+    Dwg_Object_ACMFCFSTANDARDBSI *ACMFCFSTANDARDBSI;
+    Dwg_Object_ACMFCFSTANDARDBSI2013 *ACMFCFSTANDARDBSI2013;
+    Dwg_Object_ACMFCFSTANDARDCSN2013 *ACMFCFSTANDARDCSN2013;
+    Dwg_Object_ACMFCFSTANDARDGB *ACMFCFSTANDARDGB;
+    Dwg_Object_ACMFCFSTANDARDGB2008 *ACMFCFSTANDARDGB2008;
+    Dwg_Object_ACMFCFSTANDARDGOST *ACMFCFSTANDARDGOST;
+    Dwg_Object_ACMFCFSTANDARDISO2012 *ACMFCFSTANDARDISO2012;
+    Dwg_Object_ACMFCFSTANDARDJIS *ACMFCFSTANDARDJIS;
+    Dwg_Object_ACMFCFSTANDARDJIS98 *ACMFCFSTANDARDJIS98;
+    Dwg_Object_ACMIDSTANDARDANSI82 *ACMIDSTANDARDANSI82;
+    Dwg_Object_ACMIDSTANDARDBSI *ACMIDSTANDARDBSI;
+    Dwg_Object_ACMIDSTANDARDBSI2013 *ACMIDSTANDARDBSI2013;
+    Dwg_Object_ACMIDSTANDARDCSN2013 *ACMIDSTANDARDCSN2013;
+    Dwg_Object_ACMIDSTANDARDDIN2008 *ACMIDSTANDARDDIN2008;
+    Dwg_Object_ACMIDSTANDARDGB *ACMIDSTANDARDGB;
+    Dwg_Object_ACMIDSTANDARDGB2008 *ACMIDSTANDARDGB2008;
+    Dwg_Object_ACMIDSTANDARDGOST *ACMIDSTANDARDGOST;
+    Dwg_Object_ACMIDSTANDARDISO2012 *ACMIDSTANDARDISO2012;
+    Dwg_Object_ACMIDSTANDARDJIS *ACMIDSTANDARDJIS;
+    Dwg_Object_ACMIDSTDJIS *ACMIDSTDJIS;
+    Dwg_Object_ACMJOINTSTANDARDGOST *ACMJOINTSTANDARDGOST;
+    Dwg_Object_ACMMARKSTAMPSTANDARDGOST *ACMMARKSTAMPSTANDARDGOST;
+    Dwg_Object_ACMNOTESTANDARDBSI *ACMNOTESTANDARDBSI;
+    Dwg_Object_ACMNOTESTANDARDGB *ACMNOTESTANDARDGB;
+    Dwg_Object_ACMNOTESTANDARDGOST *ACMNOTESTANDARDGOST;
+    Dwg_Object_ACMNOTESTANDARDJIS *ACMNOTESTANDARDJIS;
+    Dwg_Object_ACMPARAMPROPMGR *ACMPARAMPROPMGR;
+    Dwg_Object_ACMPPTEMPLATEMGR *ACMPPTEMPLATEMGR;
+    Dwg_Object_ACMPPVIEWDATAFILER *ACMPPVIEWDATAFILER;
+    Dwg_Object_ACMSECTIONSYMSTANDARDBSI *ACMSECTIONSYMSTANDARDBSI;
+    Dwg_Object_ACMSECTIONSYMSTANDARDBSI2001 *ACMSECTIONSYMSTANDARDBSI2001;
+    Dwg_Object_ACMSECTIONSYMSTANDARDCSN *ACMSECTIONSYMSTANDARDCSN;
+    Dwg_Object_ACMSECTIONSYMSTANDARDGB *ACMSECTIONSYMSTANDARDGB;
+    Dwg_Object_ACMSECTIONSYMSTANDARDGB1998 *ACMSECTIONSYMSTANDARDGB1998;
+    Dwg_Object_ACMSECTIONSYMSTANDARDGOST *ACMSECTIONSYMSTANDARDGOST;
+    Dwg_Object_ACMSECTIONSYMSTANDARDJIS *ACMSECTIONSYMSTANDARDJIS;
+    Dwg_Object_ACMSTANDARDBSI *ACMSTANDARDBSI;
+    Dwg_Object_ACMSTANDARDGB *ACMSTANDARDGB;
+    Dwg_Object_ACMSTANDARDGOST *ACMSTANDARDGOST;
+    Dwg_Object_ACMSTANDARDJIS *ACMSTANDARDJIS;
+    Dwg_Object_ACMSURFSTANDARDGB2006 *ACMSURFSTANDARDGB2006;
+    Dwg_Object_ACMSURFTEXTSTANDARDANSI *ACMSURFTEXTSTANDARDANSI;
+    Dwg_Object_ACMSURFTEXTSTANDARDBSI *ACMSURFTEXTSTANDARDBSI;
+    Dwg_Object_ACMSURFTEXTSTANDARDBSI2002 *ACMSURFTEXTSTANDARDBSI2002;
+    Dwg_Object_ACMSURFTEXTSTANDARDCSN *ACMSURFTEXTSTANDARDCSN;
+    Dwg_Object_ACMSURFTEXTSTANDARDDIN *ACMSURFTEXTSTANDARDDIN;
+    Dwg_Object_ACMSURFTEXTSTANDARDDIN2002 *ACMSURFTEXTSTANDARDDIN2002;
+    Dwg_Object_ACMSURFTEXTSTANDARDGB *ACMSURFTEXTSTANDARDGB;
+    Dwg_Object_ACMSURFTEXTSTANDARDGOST *ACMSURFTEXTSTANDARDGOST;
+    Dwg_Object_ACMSURFTEXTSTANDARDGOST2002 *ACMSURFTEXTSTANDARDGOST2002;
+    Dwg_Object_ACMSURFTEXTSTANDARDISO *ACMSURFTEXTSTANDARDISO;
+    Dwg_Object_ACMSURFTEXTSTANDARDISO2002 *ACMSURFTEXTSTANDARDISO2002;
+    Dwg_Object_ACMSURFTEXTSTANDARDJIS *ACMSURFTEXTSTANDARDJIS;
+    Dwg_Object_ACMSURFTEXTSTANDARDJIS2003 *ACMSURFTEXTSTANDARDJIS2003;
+    Dwg_Object_ACMTAPERSTANDARDBSI *ACMTAPERSTANDARDBSI;
+    Dwg_Object_ACMTAPERSTANDARDGB *ACMTAPERSTANDARDGB;
+    Dwg_Object_ACMTAPERSTANDARDGOST *ACMTAPERSTANDARDGOST;
+    Dwg_Object_ACMTAPERSTANDARDJIS *ACMTAPERSTANDARDJIS;
+    Dwg_Object_ACMTHREADLINESTANDARDBSI *ACMTHREADLINESTANDARDBSI;
+    Dwg_Object_ACMTHREADLINESTANDARDGB *ACMTHREADLINESTANDARDGB;
+    Dwg_Object_ACMTHREADLINESTANDARDJIS *ACMTHREADLINESTANDARDJIS;
+    Dwg_Object_ACMWELDINGSTANDARDBSI *ACMWELDINGSTANDARDBSI;
+    Dwg_Object_ACMWELDINGSTANDARDGB *ACMWELDINGSTANDARDGB;
+    Dwg_Object_ACMWELDINGSTANDARDGOST *ACMWELDINGSTANDARDGOST;
+    Dwg_Object_ACMWELDINGSTANDARDJIS *ACMWELDINGSTANDARDJIS;
+    Dwg_Object_ACMWELDSTANDARDISO2013 *ACMWELDSTANDARDISO2013;
+    Dwg_Object_ACMWELDSTANDARDISO2019 *ACMWELDSTANDARDISO2019;
+    Dwg_Object_ACMWELDSTANDARDJIS2016 *ACMWELDSTANDARDJIS2016;
+    Dwg_Object_ACRFINSADJUSTERMGR *ACRFINSADJUSTERMGR;
+    Dwg_Object_ACRFVPORTINSADJ *ACRFVPORTINSADJ;
+    Dwg_Object_AC_AM_BASIC_VIEW *AC_AM_BASIC_VIEW;
+    Dwg_Object_AC_AM_BASIC_VIEW_DEF *AC_AM_BASIC_VIEW_DEF;
+    Dwg_Object_AC_AM_COMPLEX_HIDE_SITUATION *AC_AM_COMPLEX_HIDE_SITUATION;
+    Dwg_Object_AC_AM_DETAIL_VIEW *AC_AM_DETAIL_VIEW;
+    Dwg_Object_AC_AM_DETAIL_VIEW_DEF *AC_AM_DETAIL_VIEW_DEF;
+    Dwg_Object_AECC_ANNOTATION *AECC_ANNOTATION;
+    Dwg_Object_AECC_BAND_STYLE *AECC_BAND_STYLE;
+    Dwg_Object_AECC_BAND_STYLE_SET *AECC_BAND_STYLE_SET;
+    Dwg_Object_AECC_CIVIL_VIEWPORT_CONFIG *AECC_CIVIL_VIEWPORT_CONFIG;
+    Dwg_Object_AECC_CONTOUR_STYLE *AECC_CONTOUR_STYLE;
+    Dwg_Object_AECC_CSV_VIEWPORT_CONFIG *AECC_CSV_VIEWPORT_CONFIG;
+    Dwg_Object_AECC_DBMARKER_STYLE_BLOCK_MAP *AECC_DBMARKER_STYLE_BLOCK_MAP;
+    Dwg_Object_AECC_DB_CFDBDATA *AECC_DB_CFDBDATA;
+    Dwg_Object_AECC_DB_CFDB_BOUNDED_VOL_SURFACE *AECC_DB_CFDB_BOUNDED_VOL_SURFACE;
+    Dwg_Object_AECC_DB_CFDB_VOLUME_SET *AECC_DB_CFDB_VOLUME_SET;
+    Dwg_Object_AECC_DB_CFDB_VOLUME_SURFACE *AECC_DB_CFDB_VOLUME_SURFACE;
+    Dwg_Object_AECC_DB_FIXED_ARC_HLPT *AECC_DB_FIXED_ARC_HLPT;
+    Dwg_Object_AECC_DB_FIXED_PARABOLA_HLPT *AECC_DB_FIXED_PARABOLA_HLPT;
+    Dwg_Object_AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK *AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK;
+    Dwg_Object_AECC_DB_FLOAT_TANGENT_GRADELEN *AECC_DB_FLOAT_TANGENT_GRADELEN;
+    Dwg_Object_AECC_DICT_RECORD *AECC_DICT_RECORD;
+    Dwg_Object_AECC_DISP_REP *AECC_DISP_REP;
+    Dwg_Object_AECC_DISP_REP_ALIGNMENT_PI_LABELING *AECC_DISP_REP_ALIGNMENT_PI_LABELING;
+    Dwg_Object_AECC_DISP_REP_CURVE_TABLE *AECC_DISP_REP_CURVE_TABLE;
+    Dwg_Object_AECC_DISP_REP_LINE_TABLE *AECC_DISP_REP_LINE_TABLE;
+    Dwg_Object_AECC_DISP_REP_PRESSURE_PART_CSV *AECC_DISP_REP_PRESSURE_PART_CSV;
+    Dwg_Object_AECC_DISP_REP_SURFACE *AECC_DISP_REP_SURFACE;
+    Dwg_Object_AECC_ENTITYCIRCLEINFOS *AECC_ENTITYCIRCLEINFOS;
+    Dwg_Object_AECC_ENTITYEXTENDPARAM *AECC_ENTITYEXTENDPARAM;
+    Dwg_Object_AECC_EXTERNAL_REFERENCE *AECC_EXTERNAL_REFERENCE;
+    Dwg_Object_AECC_EXTERNAL_REFERENCE_NODE *AECC_EXTERNAL_REFERENCE_NODE;
+    Dwg_Object_AECC_EXTRAPOLATE_SURFACE_OP_OBJECT *AECC_EXTRAPOLATE_SURFACE_OP_OBJECT;
+    Dwg_Object_AECC_FCCL_INFOS *AECC_FCCL_INFOS;
+    Dwg_Object_AECC_GRAPH_STYLE *AECC_GRAPH_STYLE;
+    Dwg_Object_AECC_LABEL_BLOCK_STYLE *AECC_LABEL_BLOCK_STYLE;
+    Dwg_Object_AECC_LABEL_COLLECTOR_STYLE *AECC_LABEL_COLLECTOR_STYLE;
+    Dwg_Object_AECC_LABEL_STYLE *AECC_LABEL_STYLE;
+    Dwg_Object_AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE *AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE;
+    Dwg_Object_AECC_LABEL_TEXT_STYLE *AECC_LABEL_TEXT_STYLE;
+    Dwg_Object_AECC_LABEL_TICK_STYLE *AECC_LABEL_TICK_STYLE;
+    Dwg_Object_AECC_LOCAL_COORDINATE_SYSTEM *AECC_LOCAL_COORDINATE_SYSTEM;
+    Dwg_Object_AECC_MAPCHECK *AECC_MAPCHECK;
+    Dwg_Object_AECC_MARKER_STYLE *AECC_MARKER_STYLE;
+    Dwg_Object_AECC_NAME_TEMPLATES_NODE *AECC_NAME_TEMPLATES_NODE;
+    Dwg_Object_AECC_NAME_TEMPLATES_ROOT *AECC_NAME_TEMPLATES_ROOT;
+    Dwg_Object_AECC_NETWORK_PART_DEF *AECC_NETWORK_PART_DEF;
+    Dwg_Object_AECC_NETWORK_PART_RULES *AECC_NETWORK_PART_RULES;
+    Dwg_Object_AECC_NETWORK_PIPE_RUNS *AECC_NETWORK_PIPE_RUNS;
+    Dwg_Object_AECC_NOTIFICATIONINFOS *AECC_NOTIFICATIONINFOS;
+    Dwg_Object_AECC_OBJECT *AECC_OBJECT;
+    Dwg_Object_AECC_PIPE_STYLE_BASE *AECC_PIPE_STYLE_BASE;
+    Dwg_Object_AECC_POINTCLOUD_DATA *AECC_POINTCLOUD_DATA;
+    Dwg_Object_AECC_POINTCLOUD_DATA_IMPL *AECC_POINTCLOUD_DATA_IMPL;
+    Dwg_Object_AECC_POINT_DESCRIPTION_KEY2 *AECC_POINT_DESCRIPTION_KEY2;
+    Dwg_Object_AECC_POINT_DESCRIPTION_KEY_SET *AECC_POINT_DESCRIPTION_KEY_SET;
+    Dwg_Object_AECC_POINT_DESCRIPTION_KEY_SET_NODE *AECC_POINT_DESCRIPTION_KEY_SET_NODE;
+    Dwg_Object_AECC_POINT_GROUP_NODE *AECC_POINT_GROUP_NODE;
+    Dwg_Object_AECC_POINT_NODE *AECC_POINT_NODE;
+    Dwg_Object_AECC_POINT_PG *AECC_POINT_PG;
+    Dwg_Object_AECC_PROFILE_VIEW_BAND_STYLE *AECC_PROFILE_VIEW_BAND_STYLE;
+    Dwg_Object_AECC_PROFILE_VIEW_COGO_BAND_STYLE *AECC_PROFILE_VIEW_COGO_BAND_STYLE;
+    Dwg_Object_AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE *AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE;
+    Dwg_Object_AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE *AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE;
+    Dwg_Object_AECC_PROFILE_VIEW_SPEED_BAND_STYLE *AECC_PROFILE_VIEW_SPEED_BAND_STYLE;
+    Dwg_Object_AECC_QUERY_STATEMENT *AECC_QUERY_STATEMENT;
+    Dwg_Object_AECC_REGION_PERSISTENT_REACTOR *AECC_REGION_PERSISTENT_REACTOR;
+    Dwg_Object_AECC_SECTION_VIEW_BAND_STYLE *AECC_SECTION_VIEW_BAND_STYLE;
+    Dwg_Object_AECC_STYLE *AECC_STYLE;
+    Dwg_Object_AECC_SUBASSEMBLY_STYLE *AECC_SUBASSEMBLY_STYLE;
+    Dwg_Object_AECC_TREE_NODE_CLONE_HELPER *AECC_TREE_NODE_CLONE_HELPER;
+    Dwg_Object_AECC_USED_PROPERTYSET_PATH_HOST *AECC_USED_PROPERTYSET_PATH_HOST;
+    Dwg_Object_AECC_USER_DEFINED_ATTRIBUTE *AECC_USER_DEFINED_ATTRIBUTE;
+    Dwg_Object_AECC_VIEWPORT_CONFIG *AECC_VIEWPORT_CONFIG;
+    Dwg_Object_AECC_VIEWPORT_NODE *AECC_VIEWPORT_NODE;
+    Dwg_Object_AECC_XTREE_NODE *AECC_XTREE_NODE;
+    Dwg_Object_AECMX_DB_DISP_REP_DIM_GROUP *AECMX_DB_DISP_REP_DIM_GROUP;
+    Dwg_Object_AECS_DISP_REP_MEMBER *AECS_DISP_REP_MEMBER;
+    Dwg_Object_AECS_DISP_REP_MEMBER_MODEL *AECS_DISP_REP_MEMBER_MODEL;
+    Dwg_Object_AECS_DISP_REP_MEMBER_PLAN *AECS_DISP_REP_MEMBER_PLAN;
+    Dwg_Object_AECS_DISP_REP_MEMBER_PROJECTED *AECS_DISP_REP_MEMBER_PROJECTED;
+    Dwg_Object_AEC_AECDBAREAGROUPDEF *AEC_AECDBAREAGROUPDEF;
+    Dwg_Object_AEC_AECDBAREAMODIFIER *AEC_AECDBAREAMODIFIER;
+    Dwg_Object_AEC_AECSDBDISPREPMEMBERPLAN100 *AEC_AECSDBDISPREPMEMBERPLAN100;
+    Dwg_Object_AEC_AECSDBDISPREPMEMBERPLAN50 *AEC_AECSDBDISPREPMEMBERPLAN50;
+    Dwg_Object_AEC_ANCHOR *AEC_ANCHOR;
+    Dwg_Object_AEC_ANCHORTOREFFREETRANS *AEC_ANCHORTOREFFREETRANS;
+    Dwg_Object_AEC_ANCHORTOREFFREETRANSOPENING *AEC_ANCHORTOREFFREETRANSOPENING;
+    Dwg_Object_AEC_ANCHOR_BUB_TO_COLGRID *AEC_ANCHOR_BUB_TO_COLGRID;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_CURVE *AEC_ANCHOR_ENT_TO_CURVE;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_ENT *AEC_ANCHOR_ENT_TO_ENT;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY *AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_CELL *AEC_ANCHOR_ENT_TO_LAYOUT_CELL;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_NODE *AEC_ANCHOR_ENT_TO_LAYOUT_NODE;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME *AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_SPACEBOUNDARY *AEC_ANCHOR_ENT_TO_SPACEBOUNDARY;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_STAIR_LANDING *AEC_ANCHOR_ENT_TO_STAIR_LANDING;
+    Dwg_Object_AEC_ANCHOR_ENT_TO_WALL *AEC_ANCHOR_ENT_TO_WALL;
+    Dwg_Object_AEC_ANCHOR_EXTENDED_TAG_TO_ENT *AEC_ANCHOR_EXTENDED_TAG_TO_ENT;
+    Dwg_Object_AEC_ANCHOR_FREE_RAILING_TO_STAIR *AEC_ANCHOR_FREE_RAILING_TO_STAIR;
+    Dwg_Object_AEC_ANCHOR_LEAD_ENT_TO_NODE *AEC_ANCHOR_LEAD_ENT_TO_NODE;
+    Dwg_Object_AEC_ANCHOR_MVB_TO_UCS *AEC_ANCHOR_MVB_TO_UCS;
+    Dwg_Object_AEC_ANCHOR_POINT_TO_ENT *AEC_ANCHOR_POINT_TO_ENT;
+    Dwg_Object_AEC_ANCHOR_RAILING *AEC_ANCHOR_RAILING;
+    Dwg_Object_AEC_ANCHOR_RAILING_TO_STAIR *AEC_ANCHOR_RAILING_TO_STAIR;
+    Dwg_Object_AEC_ANCHOR_TAG_TO_ENT *AEC_ANCHOR_TAG_TO_ENT;
+    Dwg_Object_AEC_ANCHOR_TO_N_REF *AEC_ANCHOR_TO_N_REF;
+    Dwg_Object_AEC_ANCHOR_TO_REF *AEC_ANCHOR_TO_REF;
+    Dwg_Object_AEC_ANCHOR_WINASSEMBLY_TO_WALL *AEC_ANCHOR_WINASSEMBLY_TO_WALL;
+    Dwg_Object_AEC_BLOCK_REF_PATH *AEC_BLOCK_REF_PATH;
+    Dwg_Object_AEC_BLOCK_REF_PATH_DICT_REC *AEC_BLOCK_REF_PATH_DICT_REC;
+    Dwg_Object_AEC_DICT_RECORD *AEC_DICT_RECORD;
+    Dwg_Object_AEC_DIMGROUP_OVERRIDE_CONTAINER *AEC_DIMGROUP_OVERRIDE_CONTAINER;
+    Dwg_Object_AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON *AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON;
+    Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON *AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON;
+    Dwg_Object_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED *AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED;
+    Dwg_Object_AEC_DISP_PROPS *AEC_DISP_PROPS;
+    Dwg_Object_AEC_DISP_PROPS_DOOR_PLAN_GER *AEC_DISP_PROPS_DOOR_PLAN_GER;
+    Dwg_Object_AEC_DISP_PROPS_OPENINGBASE *AEC_DISP_PROPS_OPENINGBASE;
+    Dwg_Object_AEC_DISP_PROPS_PROFILEBASED *AEC_DISP_PROPS_PROFILEBASED;
+    Dwg_Object_AEC_DISP_REP *AEC_DISP_REP;
+    Dwg_Object_AEC_DISP_REP_CLIP_VOLUME *AEC_DISP_REP_CLIP_VOLUME;
+    Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_LAYOUT *AEC_DISP_REP_CURTAIN_WALL_LAYOUT;
+    Dwg_Object_AEC_DISP_REP_CURTAIN_WALL_UNIT *AEC_DISP_REP_CURTAIN_WALL_UNIT;
+    Dwg_Object_AEC_DISP_REP_DOOR *AEC_DISP_REP_DOOR;
+    Dwg_Object_AEC_DISP_REP_GRID_ASSEMBLY *AEC_DISP_REP_GRID_ASSEMBLY;
+    Dwg_Object_AEC_DISP_REP_MASS_ELEM *AEC_DISP_REP_MASS_ELEM;
+    Dwg_Object_AEC_DISP_REP_MASS_GROUP *AEC_DISP_REP_MASS_GROUP;
+    Dwg_Object_AEC_DISP_REP_OPENINGBASE *AEC_DISP_REP_OPENINGBASE;
+    Dwg_Object_AEC_DISP_REP_POLYGON *AEC_DISP_REP_POLYGON;
+    Dwg_Object_AEC_DISP_REP_PROFILEBASED *AEC_DISP_REP_PROFILEBASED;
+    Dwg_Object_AEC_DISP_REP_RAILING *AEC_DISP_REP_RAILING;
+    Dwg_Object_AEC_DISP_REP_RAILING_PLAN_COMMON *AEC_DISP_REP_RAILING_PLAN_COMMON;
+    Dwg_Object_AEC_DISP_REP_ROOF *AEC_DISP_REP_ROOF;
+    Dwg_Object_AEC_DISP_REP_ROOFSLAB *AEC_DISP_REP_ROOFSLAB;
+    Dwg_Object_AEC_DISP_REP_SLAB *AEC_DISP_REP_SLAB;
+    Dwg_Object_AEC_DISP_REP_SPACE *AEC_DISP_REP_SPACE;
+    Dwg_Object_AEC_DISP_REP_SPACE_BOUNDARY *AEC_DISP_REP_SPACE_BOUNDARY;
+    Dwg_Object_AEC_DISP_REP_STAIR *AEC_DISP_REP_STAIR;
+    Dwg_Object_AEC_DISP_REP_STAIR_PLAN_COMMON *AEC_DISP_REP_STAIR_PLAN_COMMON;
+    Dwg_Object_AEC_DISP_REP_WALL *AEC_DISP_REP_WALL;
+    Dwg_Object_AEC_DISP_REP_WINDOW *AEC_DISP_REP_WINDOW;
+    Dwg_Object_AEC_DISP_REP_WINDOW_ASSEMBLY *AEC_DISP_REP_WINDOW_ASSEMBLY;
+    Dwg_Object_AEC_DISP_ROPS_STAIR_PLAN_COMMON *AEC_DISP_ROPS_STAIR_PLAN_COMMON;
+    Dwg_Object_AEC_GRID_ASSEMBLY_STYLE *AEC_GRID_ASSEMBLY_STYLE;
+    Dwg_Object_AEC_OBJECT *AEC_OBJECT;
+    Dwg_Object_AEC_OBJECT_GEOMETRY_VERSION_CONTAINER *AEC_OBJECT_GEOMETRY_VERSION_CONTAINER;
+    Dwg_Object_AEC_PROP_SET_OVERRIDE_CONTAINER *AEC_PROP_SET_OVERRIDE_CONTAINER;
+    Dwg_Object_AEC_REF_DOC *AEC_REF_DOC;
+    Dwg_Object_AEC_STAIR_WINDER_TYPE *AEC_STAIR_WINDER_TYPE;
+    Dwg_Object_AEC_VARS *AEC_VARS;
+    Dwg_Object_AMDTEDGELIBOBJECT *AMDTEDGELIBOBJECT;
+    Dwg_Object_AMDTEDGELIBRARY *AMDTEDGELIBRARY;
     Dwg_Object_AMDTEDGESTANDARDGB *AMDTEDGESTANDARDGB;
     Dwg_Object_AMDTEDGESTANDARDGOST *AMDTEDGESTANDARDGOST;
     Dwg_Object_AMDTEDGESTANDARDGOST13715 *AMDTEDGESTANDARDGOST13715;
-    Dwg_Object_AMDTEDGESTANDARDISO *AMDTEDGESTANDARDISO;
-    Dwg_Object_AMDTEDGESTANDARDISO13715 *AMDTEDGESTANDARDISO13715;
     Dwg_Object_AMDTEDGESTANDARDJIS *AMDTEDGESTANDARDJIS;
     Dwg_Object_AMDTFCFLIBOBJECT *AMDTFCFLIBOBJECT;
     Dwg_Object_AMDTFCFLIBRARY *AMDTFCFLIBRARY;
-    Dwg_Object_AMDTFORMULAUPDATEDISPATCHER *AMDTFORMULAUPDATEDISPATCHER;
     Dwg_Object_AMDTGROUPOBJECT *AMDTGROUPOBJECT;
     Dwg_Object_AMDTINTERNALREACTOR *AMDTINTERNALREACTOR;
     Dwg_Object_AMDTITEMFILTER *AMDTITEMFILTER;
@@ -11991,28 +12104,19 @@ typedef struct _dwg_object_object
     Dwg_Object_AMDTJOINTLIBOBJECT *AMDTJOINTLIBOBJECT;
     Dwg_Object_AMDTJOINTLIBRARY *AMDTJOINTLIBRARY;
     Dwg_Object_AMDTNAMEDATTR *AMDTNAMEDATTR;
-    Dwg_Object_AMDTNOTETEMPLATEDB *AMDTNOTETEMPLATEDB;
     Dwg_Object_AMDTRANGEFLTR *AMDTRANGEFLTR;
     Dwg_Object_AMDTSHEETFLTR *AMDTSHEETFLTR;
     Dwg_Object_AMDTSURFPROCESS *AMDTSURFPROCESS;
     Dwg_Object_AMDTSURFTEXTLIBOBJECT *AMDTSURFTEXTLIBOBJECT;
     Dwg_Object_AMDTSURFTEXTLIBRARY *AMDTSURFTEXTLIBRARY;
-    Dwg_Object_AMDTSYSATTR *AMDTSYSATTR;
     Dwg_Object_AMDTVIEWFLTR *AMDTVIEWFLTR;
     Dwg_Object_AMDTWELDINGLIBOBJECT *AMDTWELDINGLIBOBJECT;
     Dwg_Object_AMDTWELDINGLIBRARY *AMDTWELDINGLIBRARY;
-    Dwg_Object_AMGOBJPROPCFG *AMGOBJPROPCFG;
-    Dwg_Object_AMGSETTINGSOBJ *AMGSETTINGSOBJ;
-    Dwg_Object_AMIMASTER *AMIMASTER;
     Dwg_Object_AM_ADCIRCTRLINE *AM_ADCIRCTRLINE;
     Dwg_Object_AM_ADLINCTRLINE *AM_ADLINCTRLINE;
     Dwg_Object_AM_BASE_VIEW *AM_BASE_VIEW;
     Dwg_Object_AM_BASE_VIEW_ORIENT *AM_BASE_VIEW_ORIENT;
     Dwg_Object_AM_CLDFLTS *AM_CLDFLTS;
-    Dwg_Object_AM_DRAWING_MGR *AM_DRAWING_MGR;
-    Dwg_Object_AM_DWGMGR_NAME *AM_DWGMGR_NAME;
-    Dwg_Object_AM_DWG_DOCUMENT *AM_DWG_DOCUMENT;
-    Dwg_Object_AM_DWG_SHEET *AM_DWG_SHEET;
     Dwg_Object_AM_DWG_VIEWPORT *AM_DWG_VIEWPORT;
     Dwg_Object_AM_GREF_AXIS *AM_GREF_AXIS;
     Dwg_Object_AM_GREF_PLANE *AM_GREF_PLANE;
@@ -12020,7 +12124,6 @@ typedef struct _dwg_object_object
     Dwg_Object_AM_ORTHO_VIEW_ORIENT *AM_ORTHO_VIEW_ORIENT;
     Dwg_Object_AM_VIEWDIMDIAMETER *AM_VIEWDIMDIAMETER;
     Dwg_Object_AM_VIEWDIMLINEAR *AM_VIEWDIMLINEAR;
-    Dwg_Object_AM_VIEWDIMPARMAP *AM_VIEWDIMPARMAP;
     Dwg_Object_AM_VIEW_DISPLAY *AM_VIEW_DISPLAY;
     Dwg_Object_AM_VIEW_SELECT_FILTER *AM_VIEW_SELECT_FILTER;
     Dwg_Object_AM_VWNOTEADAPTER *AM_VWNOTEADAPTER;
@@ -12035,17 +12138,14 @@ typedef struct _dwg_object_object
     Dwg_Object_ASSOCROTATEDDIMACTIONBODY *ASSOCROTATEDDIMACTIONBODY;
     Dwg_Object_BLOCKPROPERTIESTABLE *BLOCKPROPERTIESTABLE;
     Dwg_Object_BLOCKPROPERTIESTABLEGRIP *BLOCKPROPERTIESTABLEGRIP;
-    Dwg_Object_CAMSSTRUCTBTNSTATE *CAMSSTRUCTBTNSTATE;
     Dwg_Object_CONTEXTDATAMANAGER *CONTEXTDATAMANAGER;
     Dwg_Object_CSACDOCUMENTOPTIONS *CSACDOCUMENTOPTIONS;
     Dwg_Object_CURVEPATH *CURVEPATH;
     Dwg_Object_DMDIMOBJECTCONTEXTDATA *DMDIMOBJECTCONTEXTDATA;
-    Dwg_Object_GEOMAPIMAGE *GEOMAPIMAGE;
     Dwg_Object_IM_STATIC_MAN *IM_STATIC_MAN;
     Dwg_Object_MAPIAMMODULE *MAPIAMMODULE;
     Dwg_Object_MOTIONPATH *MOTIONPATH;
     Dwg_Object_NAVISWORKSMODELDEF *NAVISWORKSMODELDEF;
-    Dwg_Object_NEWSTDPARTPARLIST *NEWSTDPARTPARLIST;
     Dwg_Object_ORDDIMOBJECTCONTEXTDATA *ORDDIMOBJECTCONTEXTDATA;
     Dwg_Object_POINTPATH *POINTPATH;
     Dwg_Object_RADIMLGOBJECTCONTEXTDATA *RADIMLGOBJECTCONTEXTDATA;
@@ -12056,9 +12156,6 @@ typedef struct _dwg_object_object
 //    Dwg_Object_ABSHDRAWINGSETTINGS *ABSHDRAWINGSETTINGS;
 //    Dwg_Object_ACAECUSTOBJ *ACAECUSTOBJ;
 //    Dwg_Object_ACAEEEMGROBJ *ACAEEEMGROBJ;
-//    Dwg_Object_ACAMGHOLECHARTSTDCSN *ACAMGHOLECHARTSTDCSN;
-//    Dwg_Object_ACAMGHOLECHARTSTDDIN *ACAMGHOLECHARTSTDDIN;
-//    Dwg_Object_ACAMGHOLECHARTSTDISO *ACAMGHOLECHARTSTDISO;
 //    Dwg_Object_ACAMGRCOMPDEFSET *ACAMGRCOMPDEFSET;
 //    Dwg_Object_ACAMMVDBACKUPOBJECT *ACAMMVDBACKUPOBJECT;
 //    Dwg_Object_ACAMWBLOCKTEMPENTS *ACAMWBLOCKTEMPENTS;
@@ -12073,31 +12170,11 @@ typedef struct _dwg_object_object
 //    Dwg_Object_ACMAPLEGENDITEMDBOBJECT *ACMAPLEGENDITEMDBOBJECT;
 //    Dwg_Object_ACMAPMAPVIEWPORTDBOBJECT *ACMAPMAPVIEWPORTDBOBJECT;
 //    Dwg_Object_ACMAPPRINTLAYOUTELEMENTDBOBJECTCONTAINER *ACMAPPRINTLAYOUTELEMENTDBOBJECTCONTAINER;
-//    Dwg_Object_ACMBOMSTANDARDANSI *ACMBOMSTANDARDANSI;
-//    Dwg_Object_ACMBOMSTANDARDCSN *ACMBOMSTANDARDCSN;
-//    Dwg_Object_ACMBOMSTANDARDDIN *ACMBOMSTANDARDDIN;
-//    Dwg_Object_ACMBOMSTANDARDISO *ACMBOMSTANDARDISO;
-//    Dwg_Object_ACMDETAILTANDARDCUSTOM *ACMDETAILTANDARDCUSTOM;
 //    Dwg_Object_ACMEDRAWINGMAN *ACMEDRAWINGMAN;
 //    Dwg_Object_ACMEVIEW *ACMEVIEW;
 //    Dwg_Object_ACME_DATABASE *ACME_DATABASE;
 //    Dwg_Object_ACME_DOCUMENT *ACME_DOCUMENT;
 //    Dwg_Object_ACMPICKOBJ *ACMPICKOBJ;
-//    Dwg_Object_ACMSECTIONSTANDARDANSI *ACMSECTIONSTANDARDANSI;
-//    Dwg_Object_ACMSECTIONSTANDARDCSN2002 *ACMSECTIONSTANDARDCSN2002;
-//    Dwg_Object_ACMSECTIONSTANDARDCUSTOM *ACMSECTIONSTANDARDCUSTOM;
-//    Dwg_Object_ACMSECTIONSTANDARDDIN *ACMSECTIONSTANDARDDIN;
-//    Dwg_Object_ACMSECTIONSTANDARDISO *ACMSECTIONSTANDARDISO;
-//    Dwg_Object_ACMSECTIONSTANDARDISO2001 *ACMSECTIONSTANDARDISO2001;
-//    Dwg_Object_ACMSURFSTANDARDANSI *ACMSURFSTANDARDANSI;
-//    Dwg_Object_ACMSURFSTANDARDCSN *ACMSURFSTANDARDCSN;
-//    Dwg_Object_ACMSURFSTANDARDDIN *ACMSURFSTANDARDDIN;
-//    Dwg_Object_ACMSURFSTANDARDISO *ACMSURFSTANDARDISO;
-//    Dwg_Object_ACMSURFSTANDARDISO2002 *ACMSURFSTANDARDISO2002;
-//    Dwg_Object_ACMWELDSTANDARDANSI *ACMWELDSTANDARDANSI;
-//    Dwg_Object_ACMWELDSTANDARDCSN *ACMWELDSTANDARDCSN;
-//    Dwg_Object_ACMWELDSTANDARDDIN *ACMWELDSTANDARDDIN;
-//    Dwg_Object_ACMWELDSTANDARDISO *ACMWELDSTANDARDISO;
 //    Dwg_Object_ACSH_SUBENT_MATERIAL_CLASS *ACSH_SUBENT_MATERIAL_CLASS;
 //    Dwg_Object_AC_AM_DIRTY_NODES *AC_AM_DIRTY_NODES;
 //    Dwg_Object_AC_AM_TRANSFORM_GHOST *AC_AM_TRANSFORM_GHOST;
@@ -12177,7 +12254,6 @@ typedef struct _dwg_object_object
 //    Dwg_Object_IRD_OBJ_RECORD *IRD_OBJ_RECORD;
 //    Dwg_Object_MAPFSMRVOBJECT *MAPFSMRVOBJECT;
 //    Dwg_Object_MAPGWSUNDOOBJECT *MAPGWSUNDOOBJECT;
-//    Dwg_Object_MAPIAMMOUDLE *MAPIAMMOUDLE;
 //    Dwg_Object_MAPMETADATAOBJECT *MAPMETADATAOBJECT;
 //    Dwg_Object_MAPRESOURCEMANAGEROBJECT *MAPRESOURCEMANAGEROBJECT;
 //    Dwg_Object_MOVEACTIONENTITY *MOVEACTIONENTITY;
@@ -13631,262 +13707,1292 @@ EXPORT int dwg_setup_ASSOCARRAYMODIFYPARAMETERS (Dwg_Object *obj);
 EXPORT int dwg_setup_ASSOCARRAYPATHPARAMETERS (Dwg_Object *obj);
 EXPORT int dwg_setup_ASSOCARRAYPOLARPARAMETERS (Dwg_Object *obj);
 EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
+/* in a plugin, not for the bindings. The debugging
+   classes of a plugin are also compiled in a release */
+#ifndef SWIG
+EXPORT int dwg_setup_ACAMCOMPENT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCOMPENTCLONE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTCOMPLETETABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTORIGIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTOVERVIEWTABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTPOINT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVIEWGEOM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVWEDARC (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVWEDCIRC (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVWEDELLIPSE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVWEDLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMVWEDSPLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDCOMPLEXENTITY (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMBALLOON (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMID (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMTARGET (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFRAME (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFEATID (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMJOINT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMPARTLIST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMPARTREF (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFSYM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSYM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDSYM (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_CANT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_CURVE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_DESIGNSPEED_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_GEOMPOINT_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_INDEXED_PI_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_MINOR_STATION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_PI_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_PI_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_SPIRAL_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_STAEQU_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_STATION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_SUPERELEVATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_TANGENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_VAGEOMPOINT_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_APPURTENANCE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_APPURTENANCE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_APPURTENANCE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_AUTO_CORRIDOR_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_AUTO_FEATURE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_AUTO_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CANT_BAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CANT_DIAGRAM_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CIVILBASESTATE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_COGO_BAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_COGO_POINT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CONTOUR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CORRIDOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CROSSING_PRESSURE_PIPE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CROSSING__PIPE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CURVE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISTANCE_BAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ENTITY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FEATURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FEATURE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FITTING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FITTING_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FITTING_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GENERAL_NOTE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GENERAL_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GEO (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GEO_AEC (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRAPH (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRAPH_PROFILE_NETWORK_PART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRAPH_PROFILE_PRESSURE_PART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRAPH_SECTION_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRID_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_HORIZONTALGEOMETRYBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERFERENCE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERFERENCE_CHECK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERSECTION_BASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERSECTION_LOCATION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LEGEND_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LINE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MASSHAULLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MASS_HAUL_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MATCHLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MATCHLINE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_BASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_CONNECTOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_OFFSET_ELEVATION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_FACE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_SEGMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_SEGMENT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PART_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PART_SECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_SECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_STRUCTURE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PLANPROD (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PPRESSURENETWORKBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSUREPART_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSUREPIPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSUREPIPES_NETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSUREPIPE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PART_SECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PART_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PIPE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PIPE_SECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILEBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILEDATABAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILEPROJECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_CROSSING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_CROSSING_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_PROJECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_DEPTH_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_AGGREGATE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_MATERIAL_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROADWAYSTATE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_RUNTIMESTATE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SAMPLELINE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SAMPLE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SAMPLE_LINE_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTIONBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTIONDATABAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTIONSEGMENTBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_CORRIDOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_CROSSING_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_GRADEBREAK_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_MINOR_OFFSET_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_OFFSET_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_PIPE_NETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_PRESSUREPIPE_NETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_PROJECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_PROJECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_SEGMENT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_DEPTH_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_QUANTITY_TAKEOFF_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SHEET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SPANNING_PIPE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SPANNING_PIPE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SPEED_BAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STATION_ELEVATION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STATION_OFFSET_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STRUCTURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STRUCTURE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STRUCTURE_PROFILE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STRUCTURE_SECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SUBASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SUPERELEVATIONBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SUPERELEVATION_DIAGRAM_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURFACE_CONTOUR_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURFACE_ELEVATION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURFACE_SLOPE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURVERY_FIGURE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SVFIGURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SVFIGURE_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SVNETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TIN_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_CRESTCURVE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_LINE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_MINOR_STATION_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_PVI_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_SAGCURVE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VERTICALGEOMETRYBAND_LABELGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VIEWFRAME (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VIEWFRAME_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_MEMBER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_2D_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AREA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AREAGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BDG_ELEVLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BDG_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BDG_SECTIONLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BLOCK_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CAMERA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CEILING_GRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CELL_LAYOUT_TOOL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CLIP_VOLUME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CLIP_VOLUME_RESULT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_COLUMN_GRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CURTAIN_WALL_LAYOUT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CURTAIN_WALL_UNIT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DIMENSION_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPLAYTHEME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DOOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ENTITY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ENT_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_GEO (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_GRID_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LAYOUT_CURVE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LAYOUT_GRID2D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LAYOUT_GRID3D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LAYOUT_TOOL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MASKBLOCK_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MASS_ELEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MASS_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MVBLOCK_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_OPENFILLER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_OPENING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_OPENINGBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_POINT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_POLYGON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_RAILING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ROOF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ROOFSLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SCHEDULE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SLABBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SLICE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SPACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SPACE_BOUNDARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VOLUME_LAYOUT_TOOL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WINDOW (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WINDOW_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ZONE (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTACMWBLOCKBOMENTITY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTANNOTATIONLABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTDETAILSYM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTDETAILSYMLABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESYM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTNOTE (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSECTIONSYM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSECTIONSYMLABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGCAMSYMDIAGRAM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGCAMSYMFLATCAM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGCAMSYMFOLLOWER (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGCAMSYMTABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_STDPART2D (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCOMP (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCOMPDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCOMPDEFMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCONTEXT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMCONTEXTMODELER (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGBOMSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGDIMSTD (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGFILTERDAT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGFILTEREDHOLECHART (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGLAYSTD (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGRCOMPDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMGTITLESTD (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMPROJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMSHAFTCOMPDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_ACAMSTDPCOMPDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_ACCMCONTEXT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBCIRCARCRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBCYLINDERRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBDATTGTRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBDIMENSIONRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBELLIPSERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBFCFRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBLINERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBNURBCURVERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBOPPOLYLINERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBPOINTRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBPOLYLINERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBRESOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSOLCIRCARCRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSOLELLIPEDGERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSOLLINEDGRES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSOLPLANERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSOLSPLINEEDGERES (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSTDPARTRES_ARC (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDBSTDPARTRES_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMBODYINSTANCEDATA (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMDISPLAYATTRIBS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACDMPARTVIEWDATA (Dwg_Object *obj);
+EXPORT int dwg_setup_ACGREFACADMASTER (Dwg_Object *obj);
+EXPORT int dwg_setup_ACGREFMASTER (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDINTERNALVERSION (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDMAPPINGS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDOBJECTTONOTIFY (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDSTREAM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIDVERSION (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMDBLSTATICVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMINTSTATICVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMINTSYSVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMREALSYSVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMSTATICVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMSTRSTATICVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMSTRSYSVAR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACIMSYSVARMAN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMBOM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMBOMROW (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMBOMROWSTRUCT (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMCENTERLINESTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATADICTIONARY (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATAENTRY (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATAENTRYBLOCK (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATAENTRYPART (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDBSI2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDCSN2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDDIN2008 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDISO2012 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDATUMSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDCUSTOM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDETAILSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMDIMBREAKPERSREACTOR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMEDGRAPH (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMEDGRNODE (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDANSI82 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDBSI2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDCSN2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDDIN2008 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDGB2008 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDISO2004 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDISO2012 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMFCFSTANDARDJIS98 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDANSI82 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDBSI2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDCSN2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDDIN2008 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDDIN2012 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDGB2008 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDISO2004 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDISO2012 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMIDSTDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMJOINTSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMMARKSTAMPSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMNOTESTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMPARAMPROPMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMPPTEMPLATEMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMPPVIEWDATAFILER (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDBSI2001 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCSN2002 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCUSTOM (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGB1998 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDISO2001 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFSTANDARDGB2006 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDBSI2002 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDDIN2002 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGOST2002 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDISO2002 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMSURFTEXTSTANDARDJIS2003 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTAPERSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMTHREADLINESTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDANSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDBSI (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDCSN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDINGSTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDSTANDARDDIN2014 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDSTANDARDISO2013 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDSTANDARDISO2019 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACMWELDSTANDARDJIS2016 (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFATTGENMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFINSADJ (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFINSADJUSTERMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFMCADAPIATTHOLDER (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFOBJATTMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_ACRFVPORTINSADJ (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_2D_XREF_MGR (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_BASIC_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_BASIC_VIEW_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_COMPLEX_HIDE_SITUATION (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_COMP_VIEW_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_COMP_VIEW_INST (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_DETAIL_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_DETAIL_VIEW_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_HIDE_SITUATION (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_MAPPER_CACHE (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_MASTER_VIEW_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_MVD_DEP_MGR (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_OVERRIDE_FILTER (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_PROPS_OVERRIDE (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_SHAFT_HIDE_SITUATION (Dwg_Object *obj);
+EXPORT int dwg_setup_AC_AM_STDP_VIEW_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_DESIGN_CHECK_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_LABEL_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_LABEL_SET_EXT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_PARCEL_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ALIGNMENT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ANNOTATION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_APPURTENANCE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ASSEMBLY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_BAND_STYLE_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_BUILDING_SITE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CANT_DIAGRAM_VIEW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CATCHMENT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CIVIL_VIEWPORT_CONFIG (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CLASS_FOLDER_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CLASS_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CONTOURVIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CONTOUR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CORRIDOR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_CSV_VIEWPORT_CONFIG (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DBMARKER_STYLE_BLOCK_MAP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_CFDBDATA (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_CFDB_BOUNDED_VOL_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_CFDB_VOLUME_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_CFDB_VOLUME_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_FIXED_ARC_HLPT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_FIXED_PARABOLA_HLPT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DB_FLOAT_TANGENT_GRADELEN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DICT_RECORD (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CANT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CURVE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_DESIGNSPEED_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_GEOMPT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_INDEXED_PI_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_MINOR_STATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_PI_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_PI_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_SPIRAL_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STAEQU_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STATION_OFFSET_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_SUPERELEVATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_TANGENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_VERTICAL_GEOMPT_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_BUILDINGSITE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_BUILDINGUTIL_CONNECTOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CANT_DIAGRAM_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CATCHMENT_AREA (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CATCHMENT_AREA_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CORRIDOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CROSSING_PIPE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CROSSING_PRESSURE_PIPE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CSVSTATIONSLIDER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_CURVE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FITTING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FITTING_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FITTING_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FITTING_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_FLOW_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GENERAL_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRADING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRAPH (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRAPHPROFILE_NETWORKPART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRAPHPROFILE_PRESSUREPART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRID_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_GRID_SURFACE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_HORGEOMETRY_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_HYDRO_REGION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_CHECK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_PART (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_PART_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_INTERSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_INTERSECTION_LOCATION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_LEGEND_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_LINE_BETWEEN_POINTS_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_LINE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_LOTLINE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_MASSHAULLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_MASS_HAUL_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_MATCHLINE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_MATCH_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_MATERIAL_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_NETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_NOTE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_OFFSET_ELEV_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_BOUNDARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_FACE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPENETWORK_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE_SECTION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PIPE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_POINT_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_POINT_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_POINT_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSUREPIPENETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PART_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PART_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_SECTION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILEDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_CROSSING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_CROSSING_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_PROJECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_PROJECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_VIEW_DEPTH_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_QUANTITY_TAKEOFF_AGGREGATE_EARTHWORK_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_REHAB_WARNING_MARKER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_RIGHT_OF_WAY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SAMPLELINE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SAMPLE_LINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SAMPLE_LINE_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTIONALDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTIONDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTIONSEGMENT_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CORRIDOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CORRIDOR_POINT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CROSSING_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_GRADEBREAK_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_MINOR_OFFSET_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_OFFSET_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PIPENETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PRESSUREPIPENETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PROJECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PROJECTION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_SEGMENT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW_DEPTH_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW_QUANTITY_TAKEOFF_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SHEET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SPANNING_PIPE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SPANNING_PIPE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STATION_ELEV_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_PROFILE_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_SECTION_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SUBASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SUPERELEVATION_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SUPERELEVATION_DIAGRAM_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_CONTOUR_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_ELEVATION_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_SLOPE_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SURVEY_FIGURE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_PROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_SEGMENT_LABEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_SVNETWORK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_TANGENT_INTERSECTION_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_TIN_SURFACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_TIN_SURFACE_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_CRESTCURVE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_CSV (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_HAGEOMPT_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_LINE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_MINOR_STATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_PVI_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_SAGCURVE_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VERTICALGEOMETRY_BAND_LABEL_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VIEWFRAME_LABELING (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_DISP_REP_VIEW_FRAME (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ENTITYCIRCLEINFOS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ENTITYEXTENDPARAM (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_EXTERNAL_REFERENCE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_EXTERNAL_REFERENCE_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_EXTRAPOLATE_SURFACE_OP_OBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FCCL_INFOS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FEATURELINE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FEATURE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FITTING_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_FORMAT_MANAGER_OBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADEVIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADING_CRITERIA (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADING_CRITERIA_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADING_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRADING_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_GRAPH_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_IMPORT_STORM_SEWER_DEFAULTS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERFERENCE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_INTERSECTION_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_BLOCK_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_COLLECTOR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_RADIAL_LINE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_TEXT_ITERATOR_CURVE_OR_SPIRAL_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_TEXT_ITERATOR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_TEXT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_TICK_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LABEL_VECTOR_ARROW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LEGEND_TABLE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_LOCAL_COORDINATE_SYSTEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MAPCHECK (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MARKER_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MASS_HAUL_LINE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MASS_HAUL_VIEW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MATCHLINE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_MATERIAL_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NAME_TEMPLATES_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NAME_TEMPLATES_ROOT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_CATALOG_DEF_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_FAMILY_ITEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_LIST (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PART_RULES (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_PIPE_RUNS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NETWORK_RULE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_NOTIFICATIONINFOS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_OBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PARCEL_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PART_PROPERTY_MAPPINGS (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PART_SIZE_FILTER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_RULES (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_STYLE_BASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PIPE_STYLE_EXTENSION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINTCLOUD_DATA (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINTCLOUD_DATA_IMPL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINTCLOUD_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINTVIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY2 (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY_SET_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_GROUP_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_PG (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_POINT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PART_LIST (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PRESSURE_PIPE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILESECTIONENTITY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_DESIGN_CHECK_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_LABEL_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_BAND_STYLE_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_CANT_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_COGO_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_DATA_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_HORIZONTAL_GEOMETRY_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_PIPE_NETWORK_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_PRESSURE_NETWORK_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_SECTIONAL_DATA_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_SPEED_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_SUPERELEVATION_DIAGRAM_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_PROFILE_VIEW_VERTICAL_GEOMETRY_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_CRITERIA (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_QUERY_STATEMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_REGION_PERSISTENT_REACTOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROADWAYLINK_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROADWAYMARKER_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROADWAYSHAPE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROADWAY_STYLE_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_ROOT_SETTINGS_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SAMPLE_LINE_GROUP_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SAMPLE_LINE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_LABEL_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_BAND_STYLE_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_DATA_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_ROAD_SURFACE_BAND_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SECTION_VIEW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SETTINGS_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SHEET_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SLOPE_PATTERN_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STATION_FORMAT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STRUCTURE_RULES (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STUCTURE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SUBASSEMBLY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SUPERELEVATION_DIAGRAM_VIEW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SURFACE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SVFIGURE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_SVNETWORK_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TABLE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TAG_MANAGER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TREE_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_TREE_NODE_CLONE_HELPER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_USED_PROPERTYSET_PATH_HOST (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_USER_DEFINED_ATTRIBUTE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_USER_DEFINED_ATTRIBUTE_CLASSIFICATION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VALIGNMENT_STYLE_EXTENSION (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VIEWPORT_CONFIG (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VIEWPORT_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_VIEW_FRAME_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECC_XTREE_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECMX_DB_DISP_REP_DIM_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_LOGICAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PLAN_SKETCH (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PROJECTED (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_ELEVATION_DESIGN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_ELEVATION_DETAIL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_LOGICAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL_DESIGN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL_DETAIL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_DESIGN (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_DETAIL (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_SKETCH (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PROJECTED (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_MEMBER_NODE_SHAPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AECS_MEMBER_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_2DSECTION_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBAREAGROUPDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBAREAGROUPSTYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBAREAMODIFIER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBAREAPROPOSALNAMES (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBAREASTYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPAREA100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPAREA50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPAREAGROUP100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPAREAGROUP50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPBDGELEVLINEPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPBDGELEVLINEPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPBDGSECTIONLINEPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPBDGSECTIONLINEPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCEILINGGRIDPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCEILINGGRIDPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCOLUMNGRIDPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCOLUMNGRIDPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPDOORXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPMASSELEMXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPMEMBERXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPMVBLOCKREFPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPMVBLOCKREFPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPROOFXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSLABPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSLABPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSLABXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWALLPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWALLPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPZONE100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBDISPREPZONE50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBZONEDEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECDBZONESTYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECSDBDISPREPMEMBERPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_AECSDBDISPREPMEMBERPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHORTOREFFREETRANS (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHORTOREFFREETRANSOPENING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_BUB_TO_COLGRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_CURVE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_CELL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_SPACEBOUNDARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_STAIR_LANDING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_EXTENDED_TAG_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_FREE_RAILING_TO_STAIR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_LEAD_ENT_TO_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_MVB_TO_UCS (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_OPENINGBASE_TO_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_POINT_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_RAILING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_RAILING_TO_STAIR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_TAG_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_TO_N_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_TO_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ANCHOR_WINASSEMBLY_TO_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BLOCK_REF_PATH (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_BLOCK_REF_PATH_DICT_REC (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CLASSIFICATION_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CLASSIFICATION_SYSTEM_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CLEANUP_GROUP_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CURTAIN_WALL_LAYOUT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CURTAIN_WALL_UNIT_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_CVSECTIONVIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DC_CONTENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DICT_RECORD (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DIMGROUP_OVERRIDE_CONTAINER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DIM_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPLAYTHEME_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLAN100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLAN50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANREFLECTED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGSILLPLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPMASSGROUPXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPRAILINGXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPSTAIRXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPREPWALLXSECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSMASSELEMPLANCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSMASSGROUPPLANCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSOPENINGPLANCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSOPENINGPLANCOMMONHATCHED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSOPENINGSILLPLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSXSECTIONCOMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISPROPSXSECTIONWALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_2D_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_AREA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_AREAGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_AREA_DECOMPOSED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_CAMERA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_CLIP_VOLUME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_CLIP_VOLUME_RESULT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DIM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DISPLAYTHEME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_NOMINAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_GER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_THRESHOLD_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_THRESHOLD_SYMBOL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_EDITINPLACEPROFILE_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ENT_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_GRID_ASSEMBLY_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_GRID_ASSEMBLY_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_CURVE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_GRID2D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_GRID3D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_MASKBLOCK (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_MASS_ELEM_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_MASS_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_MATERIAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_OPENING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_OPENINGBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_POLYGON_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_POLYGON_TRUECOLOUR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_PROFILEBASED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_RAILING_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_RAILING_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ROOF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ROOFSLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ROOFSLAB_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SCHEDULE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SLAB_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SLICE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_BOUNDARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_DECOMPOSED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_PLAN_OVERLAPPING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_GRAPH (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_SCHEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_ASSEMBLY_SILL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_NOMINAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_SILL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_PROPS_ZONE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_2D_SECTION (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_ENT_TO_NODE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_EXT_TAG_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_TAG_TO_ENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_AREA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_AREAGROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_AREA_DECOMPOSED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTION_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTION_SUBDIV (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CAMERA (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_RESULT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_RESULT_SUBDIV (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CONFIG (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DISPLAYTHEME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_ELEV (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_NOMINAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN_HEKTO (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_THRESHOLD_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_DOOR_THRESHOLD_SYMBOL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_EDITINPLACEPROFILE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ENT_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_GRID_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_CURVE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_GRID2D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_GRID3D (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASKBLOCK_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASKBLOCK_REF_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_SCHEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MATERIAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_OPENING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_OPENINGBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_OPENING_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_POLYGON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_POLYGON_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_POLYGON_TRUECOLOUR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_PROFILEBASED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_COMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOF_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOF_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ROOF_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SCHEDULE_TABLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SET (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SLAB (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SLAB_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SLAB_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SLICE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_DIAGRAM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_SCHEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_DECOMPOSED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_SPACE_VOLUME (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_COMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_OVERLAPPING (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_STAIR_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL_GRAPH (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WALL_SCHEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOWASSEMBLY_SILL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ELEV (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_MODEL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_NOMINAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_RCP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_SILL_PLAN (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_REP_ZONE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_COMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_100 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_50 (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_COMMON (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_DOOR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ENDCAP_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_FRAME_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_GRID_ASSEMBLY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LAYERKEY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LIST_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_LIST_ITEM (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MASKBLOCK_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MASS_ELEM_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MATERIAL_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_MVBLOCK_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_OBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_OBJECT_GEOMETRY_VERSION_CONTAINER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_POLYGON_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_PROFILE_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_PROPERTY_SET_DEF (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_PROP_SET_OVERRIDE_CONTAINER (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_RAILING_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_REF_DOC (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ROOFSLABEDGE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_ROOFSLAB_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SCHEDULE_DATA_FORMAT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SCHEDULE_TABLE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SLABEDGE_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SLAB_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_SPACE_STYLES (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_WINDER_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_BALANCED (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_MANUAL (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_SINGLE_POINT (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_STDSIZE_OPENINGS (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_TEXT_NOTE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VARS (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VARS_ARCHBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VARS_DWG_SETUP (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VARS_MUNICH (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_VARS_STRUCTUREBASE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WALLMOD_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WALL_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WINDOW_ASSEMBLY_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AEC_WINDOW_STYLE (Dwg_Object *obj);
+EXPORT int dwg_setup_AMCONTEXTMGR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGELIBOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGELIBRARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDDIN (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDDIN13715 (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDGB (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDGOST (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDGOST13715 (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDISO (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDISO13715 (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTEDGESTANDARDJIS (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTFCFLIBOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTFCFLIBRARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTFORMULAUPDATEDISPATCHER (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTGROUPOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTINTERNALREACTOR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTITEMFILTER (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTITEMFILTERBALLOONEDONLY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTITEMFILTERCUSTOM (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTITEMFILTERPARTS (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTITEMFILTERSTDPARTS (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTJOINTLIBOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTJOINTLIBRARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTNAMEDATTR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTNOTETEMPLATEDB (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTRANGEFLTR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSHEETFLTR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSURFPROCESS (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSURFTEXTLIBOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSURFTEXTLIBRARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTSYSATTR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTVIEWFLTR (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTWELDINGLIBOBJECT (Dwg_Object *obj);
+EXPORT int dwg_setup_AMDTWELDINGLIBRARY (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGOBJPROPCFG (Dwg_Object *obj);
+EXPORT int dwg_setup_AMGSETTINGSOBJ (Dwg_Object *obj);
+EXPORT int dwg_setup_AMIMASTER (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_ADCIRCTRLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_ADLINCTRLINE (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_BASE_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_BASE_VIEW_ORIENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_CLDFLTS (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_DRAWING_MGR (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_DWGMGR_NAME (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_DWG_DOCUMENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_DWG_SHEET (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_DWG_VIEWPORT (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_GREF_AXIS (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_GREF_PLANE (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_ORTHO_VIEW (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_ORTHO_VIEW_ORIENT (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VIEWDIMDIAMETER (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VIEWDIMLINEAR (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VIEWDIMPARMAP (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VIEW_DISPLAY (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VIEW_SELECT_FILTER (Dwg_Object *obj);
+EXPORT int dwg_setup_AM_VWNOTEADAPTER (Dwg_Object *obj);
+EXPORT int dwg_setup_CAMSSTRUCTBTNSTATE (Dwg_Object *obj);
+EXPORT int dwg_setup_IM_STATIC_MAN (Dwg_Object *obj);
+EXPORT int dwg_setup_MAPIAMMODULE (Dwg_Object *obj);
+EXPORT int dwg_setup_NEWSTDPARTPARLIST (Dwg_Object *obj);
+EXPORT int dwg_setup_SYSTEM_VAR_BASE (Dwg_Object *obj);
+#endif
 #ifdef DEBUG_CLASSES
-  EXPORT int dwg_setup_ACAMCOMPENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCOMPENTCLONE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTCOMPLETETABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTORIGIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTOVERVIEWTABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTPOINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVIEWGEOM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVWEDARC (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVWEDCIRC (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVWEDELLIPSE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVWEDLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMVWEDSPLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMBALLOON (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMID (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMTARGET (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFRAME (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFEATID (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMJOINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMPARTLIST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMPARTREF (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFSYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDSYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_CANT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_CURVE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_DESIGNSPEED_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_GEOMPOINT_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_INDEXED_PI_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_MINOR_STATION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_PI_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_PI_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_SPIRAL_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_STAEQU_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_STATION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_SUPERELEVATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_TANGENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_VAGEOMPOINT_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_APPURTENANCE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_APPURTENANCE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_APPURTENANCE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_AUTO_CORRIDOR_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_AUTO_FEATURE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_AUTO_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CANT_BAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CANT_DIAGRAM_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CIVILBASESTATE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_COGO_BAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_COGO_POINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CONTOUR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CORRIDOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CROSSING_PRESSURE_PIPE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CROSSING__PIPE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CURVE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISTANCE_BAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ENTITY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FEATURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FEATURE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FITTING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FITTING_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FITTING_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GENERAL_NOTE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GENERAL_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GEO (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GEO_AEC (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRAPH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRAPH_PROFILE_NETWORK_PART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRAPH_PROFILE_PRESSURE_PART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRAPH_SECTION_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRID_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_HORIZONTALGEOMETRYBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERFERENCE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERFERENCE_CHECK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERSECTION_BASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERSECTION_LOCATION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LEGEND_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LINE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MASSHAULLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MASS_HAUL_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MATCHLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MATCHLINE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_BASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_CONNECTOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_OFFSET_ELEVATION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_FACE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_SEGMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_SEGMENT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PART_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PART_SECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_SECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_STRUCTURE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PLANPROD (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PPRESSURENETWORKBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSUREPART_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSUREPIPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSUREPIPES_NETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSUREPIPE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PART_SECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PART_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PIPE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PIPE_SECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILEBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILEDATABAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILEPROJECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_CROSSING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_CROSSING_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_PROJECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_DEPTH_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_AGGREGATE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_MATERIAL_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROADWAYSTATE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_RUNTIMESTATE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SAMPLELINE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SAMPLE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SAMPLE_LINE_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTIONBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTIONDATABAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTIONSEGMENTBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_CORRIDOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_CROSSING_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_GRADEBREAK_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_MINOR_OFFSET_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_OFFSET_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_PIPE_NETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_PRESSUREPIPE_NETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_PROJECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_PROJECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_SEGMENT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_DEPTH_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_QUANTITY_TAKEOFF_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SHEET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SPANNING_PIPE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SPANNING_PIPE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SPEED_BAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STATION_ELEVATION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STATION_OFFSET_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STRUCTURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STRUCTURE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STRUCTURE_PROFILE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STRUCTURE_SECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SUBASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SUPERELEVATIONBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SUPERELEVATION_DIAGRAM_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURFACE_CONTOUR_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURFACE_ELEVATION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURFACE_SLOPE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURVERY_FIGURE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SVFIGURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SVFIGURE_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SVNETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TIN_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_CRESTCURVE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_LINE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_MINOR_STATION_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_PVI_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_SAGCURVE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VERTICALGEOMETRYBAND_LABELGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VIEWFRAME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VIEWFRAME_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_MEMBER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_2D_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AREA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AREAGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BDG_ELEVLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BDG_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BDG_SECTIONLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BLOCK_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CAMERA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CEILING_GRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CELL_LAYOUT_TOOL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CLIP_VOLUME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CLIP_VOLUME_RESULT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_COLUMN_GRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CURTAIN_WALL_LAYOUT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CURTAIN_WALL_UNIT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DIMENSION_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPLAYTHEME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DOOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ENTITY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ENT_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_GEO (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_GRID_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LAYOUT_CURVE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LAYOUT_GRID2D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LAYOUT_GRID3D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LAYOUT_TOOL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MASKBLOCK_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MASS_ELEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MASS_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MVBLOCK_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_OPENFILLER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_OPENING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_OPENINGBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_POINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_POLYGON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_RAILING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ROOF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ROOFSLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SCHEDULE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SLABBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SLICE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SPACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SPACE_BOUNDARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VOLUME_LAYOUT_TOOL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WINDOW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WINDOW_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ZONE (Dwg_Object *obj);
   EXPORT int dwg_setup_ALIGNMENTPARAMETERENTITY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTACMWBLOCKBOMENTITY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTANNOTATIONLABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTDETAILSYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTDETAILSYMLABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTNOTE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSECTIONSYM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSECTIONSYMLABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGCAMSYMDIAGRAM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGCAMSYMFLATCAM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGCAMSYMFOLLOWER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGCAMSYMTABLE (Dwg_Object *obj);
   EXPORT int dwg_setup_BASEPOINTPARAMETERENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_FLIPGRIPENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_FLIPPARAMETERENTITY (Dwg_Object *obj);
+  EXPORT int dwg_setup_GEOMAPIMAGE (Dwg_Object *obj);
   EXPORT int dwg_setup_GEOPOSITIONMARKER (Dwg_Object *obj);
   EXPORT int dwg_setup_LINEARGRIPENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_LINEARPARAMETERENTITY (Dwg_Object *obj);
@@ -13897,1027 +15003,13 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
   EXPORT int dwg_setup_ROTATIONGRIPENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_ROTATIONPARAMETERENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_RTEXT (Dwg_Object *obj);
-  EXPORT int dwg_setup_STDPART2D (Dwg_Object *obj);
   EXPORT int dwg_setup_VISIBILITYGRIPENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_VISIBILITYPARAMETERENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_XYGRIPENTITY (Dwg_Object *obj);
   EXPORT int dwg_setup_XYPARAMETERENTITY (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCOMP (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCOMPDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCOMPDEFMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCONTEXT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMCONTEXTMODELER (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGBOMSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGDIMSTD (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGFILTERDAT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGFILTEREDHOLECHART (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGHOLECHARTSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGLAYSTD (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGRCOMPDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMGTITLESTD (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMPROJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMSHAFTCOMPDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACAMSTDPCOMPDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACCMCONTEXT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBCIRCARCRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBCYLINDERRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBDATTGTRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBDIMENSIONRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBELLIPSERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBFCFRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBLINERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBNURBCURVERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBOPPOLYLINERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBPOINTRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBPOLYLINERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBRESOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSOLCIRCARCRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSOLELLIPEDGERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSOLLINEDGRES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSOLPLANERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSOLSPLINEEDGERES (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSTDPARTRES_ARC (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDBSTDPARTRES_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMBODYINSTANCEDATA (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMDISPLAYATTRIBS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACDMPARTVIEWDATA (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACGREFACADMASTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACGREFMASTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMDBLSTATICVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMINTSTATICVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMINTSYSVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMREALSYSVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMSTATICVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMSTRSTATICVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMSTRSYSVAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACIMSYSVARMAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMANOOTATIONVIEWSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMBOM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMBOMROW (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMBOMROWSTRUCT (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMCENTERLINESTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATADICTIONARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATAENTRY (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATAENTRYBLOCK (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATAENTRYPART (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDBSI2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDCSN2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDDIN2008 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDISO2012 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDATUMSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDCUSTOM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDETAILSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMDIMBREAKPERSREACTOR (Dwg_Object *obj);
   EXPORT int dwg_setup_ACMECOMMANDHISTORY (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMEDGRAPH (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMEDGRNODE (Dwg_Object *obj);
   EXPORT int dwg_setup_ACMESCOPE (Dwg_Object *obj);
   EXPORT int dwg_setup_ACMESTATEMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDANSI82 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDBSI2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDCSN2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDDIN2008 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDGB2008 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDISO2004 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDISO2012 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMFCFSTANDARDJIS98 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDANSI82 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDBSI2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDCSN2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDDIN2008 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDDIN2012 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDGB2008 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDISO2004 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDISO2012 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMIDSTDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMJOINTSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMMARKSTAMPSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMNOTESTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMPARAMPROPMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMPPTEMPLATEMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMPPVIEWDATAFILER (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDBSI2001 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCSN2002 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDCUSTOM (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGB1998 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDISO2001 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSECTIONSYMSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFSTANDARDGB2006 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDBSI2002 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDDIN2002 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDGOST2002 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDISO2002 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMSURFTEXTSTANDARDJIS2003 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTAPERSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMTHREADLINESTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDANSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDBSI (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDCSN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDINGSTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDSTANDARDDIN2014 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDSTANDARDISO2013 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDSTANDARDISO2019 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACMWELDSTANDARDJIS2016 (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFATTGENMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFINSADJ (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFINSADJUSTERMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFMCADAPIATTHOLDER (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFOBJATTMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_ACRFVPORTINSADJ (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_2D_XREF_MGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_BASIC_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_BASIC_VIEW_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_COMPLEX_HIDE_SITUATION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_COMP_VIEW_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_COMP_VIEW_INST (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_DETAIL_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_DETAIL_VIEW_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_HIDE_SITUATION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_MAPPER_CACHE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_MASTER_VIEW_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_MVD_DEP_MGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_OVERRIDE_FILTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_PROPS_OVERRIDE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_SHAFT_HIDE_SITUATION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AC_AM_STDP_VIEW_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_DESIGN_CHECK_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_LABEL_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_LABEL_SET_EXT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_PARCEL_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ALIGNMENT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ANNOTATION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_APPURTENANCE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ASSEMBLY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_BAND_STYLE_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_BUILDING_SITE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CANT_DIAGRAM_VIEW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CATCHMENT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CIVIL_VIEWPORT_CONFIG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CLASS_FOLDER_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CLASS_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CONTOURVIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CONTOUR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CORRIDOR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_CSV_VIEWPORT_CONFIG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DBMARKER_STYLE_BLOCK_MAP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_CFDBDATA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_CFDB_BOUNDED_VOL_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_CFDB_VOLUME_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_CFDB_VOLUME_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_FIXED_ARC_HLPT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_FIXED_PARABOLA_HLPT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_FIXED_PARABOLA_HLPTPATSPEAK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DB_FLOAT_TANGENT_GRADELEN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DICT_RECORD (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CANT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_CURVE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_DESIGNSPEED_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_GEOMPT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_INDEXED_PI_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_MINOR_STATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_PI_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_PI_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_SPIRAL_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STAEQU_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_STATION_OFFSET_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_SUPERELEVATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_TANGENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ALIGNMENT_VERTICAL_GEOMPT_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_APPURTENANCE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_CORRIDOR_FEATURE_LINE_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_AUTO_FEATURE_LINE_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_BUILDINGSITE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_BUILDINGUTIL_CONNECTOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CANT_DIAGRAM_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CATCHMENT_AREA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CATCHMENT_AREA_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CORRIDOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CROSSING_PIPE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CROSSING_PRESSURE_PIPE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CSVSTATIONSLIDER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_CURVE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FEATURE_LINE_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FITTING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FITTING_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FITTING_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FITTING_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_FLOW_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GENERAL_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRADING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRAPH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRAPHPROFILE_NETWORKPART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRAPHPROFILE_PRESSUREPART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRID_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_GRID_SURFACE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_HORGEOMETRY_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_HYDRO_REGION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_CHECK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_PART (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_INTERFERENCE_PART_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_INTERSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_INTERSECTION_LOCATION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_LEGEND_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_LINE_BETWEEN_POINTS_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_LINE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_LOTLINE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_MASSHAULLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_MASS_HAUL_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_MATCHLINE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_MATCH_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_MATERIAL_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_NETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_NOTE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_OFFSET_ELEV_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_BOUNDARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_FACE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_SEGMENT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PARCEL_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPENETWORK_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE_SECTION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PIPE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_POINT_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_POINT_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_POINT_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSUREPIPENETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PART_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PART_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PRESSURE_PIPE_SECTION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILEDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_CROSSING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_CROSSING_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_PROJECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_PROJECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_PROFILE_VIEW_DEPTH_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_QUANTITY_TAKEOFF_AGGREGATE_EARTHWORK_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_REHAB_WARNING_MARKER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_RIGHT_OF_WAY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SAMPLELINE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SAMPLE_LINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SAMPLE_LINE_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTIONALDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTIONDATA_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTIONSEGMENT_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CORRIDOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CORRIDOR_POINT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_CROSSING_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_GRADEBREAK_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_MINOR_OFFSET_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_OFFSET_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PIPENETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PRESSUREPIPENETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PROJECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_PROJECTION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_SEGMENT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW_DEPTH_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SECTION_VIEW_QUANTITY_TAKEOFF_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SHEET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SPANNING_PIPE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SPANNING_PIPE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STATION_ELEV_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_PROFILE_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_STRUCTURE_SECTION_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SUBASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SUPERELEVATION_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SUPERELEVATION_DIAGRAM_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_CONTOUR_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_ELEVATION_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SURFACE_SLOPE_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SURVEY_FIGURE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_PROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVFIGURE_SEGMENT_LABEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_SVNETWORK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_TANGENT_INTERSECTION_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_TIN_SURFACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_TIN_SURFACE_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_CRESTCURVE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_CSV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_HAGEOMPT_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_LINE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_MINOR_STATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_PVI_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_SAGCURVE_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VALIGNMENT_STATION_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VERTICALGEOMETRY_BAND_LABEL_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VIEWFRAME_LABELING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_DISP_REP_VIEW_FRAME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ENTITYCIRCLEINFOS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ENTITYEXTENDPARAM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_EXTERNAL_REFERENCE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_EXTERNAL_REFERENCE_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_EXTRAPOLATE_SURFACE_OP_OBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FCCL_INFOS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FEATURELINE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FEATURE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FITTING_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_FORMAT_MANAGER_OBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADEVIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADING_CRITERIA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADING_CRITERIA_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADING_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRADING_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_GRAPH_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_IMPORT_STORM_SEWER_DEFAULTS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERFERENCE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_INTERSECTION_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_BLOCK_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_COLLECTOR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_RADIAL_LINE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_TEXT_ITERATOR_CURVE_OR_SPIRAL_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_TEXT_ITERATOR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_TEXT_PROPFIELDOBJECT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_TEXT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_TICK_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LABEL_VECTOR_ARROW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LEGEND_TABLE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_LOCAL_COORDINATE_SYSTEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MAPCHECK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MARKER_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MASS_HAUL_LINE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MASS_HAUL_VIEW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MATCHLINE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_MATERIAL_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NAME_TEMPLATES_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NAME_TEMPLATES_ROOT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_CATALOG_DEF_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_FAMILY_ITEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_LIST (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PART_RULES (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_PIPE_RUNS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NETWORK_RULE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_NOTIFICATIONINFOS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_OBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PARCEL_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PART_PROPERTY_MAPPINGS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PART_SIZE_FILTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_RULES (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_STYLE_BASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PIPE_STYLE_EXTENSION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINTCLOUD_DATA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINTCLOUD_DATA_IMPL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINTCLOUD_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINTVIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY2 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_DESCRIPTION_KEY_SET_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_GROUP_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_PG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_POINT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PART_LIST (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PRESSURE_PIPE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILESECTIONENTITY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_DESIGN_CHECK_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_LABEL_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_BAND_STYLE_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_CANT_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_COGO_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_DATA_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_DISTANCE_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_HORIZONTAL_GEOMETRY_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_PIPE_NETWORK_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_PRESSURE_NETWORK_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_ROAD_DESIGN_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_SECTIONAL_DATA_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_SPEED_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_SUPERELEVATION_DIAGRAM_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_PROFILE_VIEW_VERTICAL_GEOMETRY_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_QUANTITY_TAKEOFF_CRITERIA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_QUERY_STATEMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_REGION_PERSISTENT_REACTOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROADWAYLINK_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROADWAYMARKER_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROADWAYSHAPE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROADWAY_STYLE_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_ROOT_SETTINGS_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SAMPLE_LINE_GROUP_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SAMPLE_LINE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_LABEL_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_BAND_STYLE_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_DATA_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_ROAD_SURFACE_BAND_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SECTION_VIEW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SETTINGS_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SHEET_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SLOPE_PATTERN_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STATION_FORMAT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STRUCTURE_RULES (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STUCTURE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SUBASSEMBLY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SUPERELEVATION_DIAGRAM_VIEW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SURFACE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SVFIGURE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_SVNETWORK_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TABLE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TAG_MANAGER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TREE_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_TREE_NODE_CLONE_HELPER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_USED_PROPERTYSET_PATH_HOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_USER_DEFINED_ATTRIBUTE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_USER_DEFINED_ATTRIBUTE_CLASSIFICATION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VALIGNMENT_STYLE_EXTENSION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VIEWPORT_CONFIG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VIEWPORT_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_VIEW_FRAME_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECC_XTREE_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECMX_DB_DISP_REP_DIM_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_LOGICAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PLAN_SKETCH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_PROPS_MEMBER_PROJECTED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_ELEVATION_DESIGN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_ELEVATION_DETAIL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_LOGICAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL_DESIGN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_MODEL_DETAIL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_DESIGN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_DETAIL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PLAN_SKETCH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_DISP_REP_MEMBER_PROJECTED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_MEMBER_NODE_SHAPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AECS_MEMBER_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_2DSECTION_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBAREAGROUPDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBAREAGROUPSTYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBAREAMODIFIER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBAREAPROPOSALNAMES (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBAREASTYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPAREA100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPAREA50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPAREAGROUP100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPAREAGROUP50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPBDGELEVLINEPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPBDGELEVLINEPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPBDGSECTIONLINEPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPBDGSECTIONLINEPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCEILINGGRIDPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCEILINGGRIDPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCOLUMNGRIDPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCOLUMNGRIDPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLLAYOUTXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPCURTAINWALLUNITXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPDOORXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPMASSELEMXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPMEMBERXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPMVBLOCKREFPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPMVBLOCKREFPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFSLABXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPROOFXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSLABPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSLABPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSLABXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEBOUNDARYXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPSPACEXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWALLPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWALLPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWASSEMBLYXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPWINDOWXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPZONE100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBDISPREPZONE50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBZONEDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECDBZONESTYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECSDBDISPREPMEMBERPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_AECSDBDISPREPMEMBERPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHORTOREFFREETRANS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHORTOREFFREETRANSOPENING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_BUB_TO_COLGRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_CURVE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_GRID_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_CELL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_LAYOUT_VOLUME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_SPACEBOUNDARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_STAIR_LANDING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_ENT_TO_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_EXTENDED_TAG_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_FREE_RAILING_TO_STAIR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_LEAD_ENT_TO_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_MVB_TO_UCS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_OPENINGBASE_TO_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_POINT_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_RAILING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_RAILING_TO_STAIR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_TAG_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_TO_N_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_TO_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ANCHOR_WINASSEMBLY_TO_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BLOCK_REF_PATH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_BLOCK_REF_PATH_DICT_REC (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CLASSIFICATION_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CLASSIFICATION_SYSTEM_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CLEANUP_GROUP_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CURTAIN_WALL_LAYOUT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CURTAIN_WALL_UNIT_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_CVSECTIONVIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DB_DISP_REP_DIM_GROUP_PLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DC_CONTENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DICT_RECORD (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DIMGROUP_OVERRIDE_CONTAINER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DIM_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPLAYTHEME_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSELEMPLANCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPMASSGROUPPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLAN100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLAN50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANCOMMONHATCHED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGPLANREFLECTED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPAECDBDISPREPOPENINGSILLPLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPMASSGROUPXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPRAILINGXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPSTAIRXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPREPWALLXSECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSMASSELEMPLANCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSMASSGROUPPLANCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSOPENINGPLANCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSOPENINGPLANCOMMONHATCHED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSOPENINGSILLPLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSXSECTIONCOMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISPROPSXSECTIONWALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_2D_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_AREA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_AREAGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_AREA_DECOMPOSED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_CAMERA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_CLIP_VOLUME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_CLIP_VOLUME_RESULT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DIM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DISPLAYTHEME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_NOMINAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_PLAN_GER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_THRESHOLD_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_DOOR_THRESHOLD_SYMBOL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_EDITINPLACEPROFILE_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ENT_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_GRID_ASSEMBLY_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_GRID_ASSEMBLY_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_CURVE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_GRID2D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_LAYOUT_GRID3D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_MASKBLOCK (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_MASS_ELEM_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_MASS_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_MATERIAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_OPENING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_OPENINGBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_POLYGON_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_POLYGON_TRUECOLOUR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_PROFILEBASED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_RAILING_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_RAILING_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ROOF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ROOFSLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ROOFSLAB_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SCHEDULE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SLAB_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SLICE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_BOUNDARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_DECOMPOSED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_SPACE_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_STAIR_PLAN_OVERLAPPING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_GRAPH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WALL_SCHEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_ASSEMBLY_SILL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_NOMINAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_WINDOW_SILL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_PROPS_ZONE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_2D_SECTION (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_BUB_TO_GRID_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_ENT_TO_NODE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_EXT_TAG_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ANCHOR_TAG_TO_ENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_AREA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_AREAGROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_AREA_DECOMPOSED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_ELEVLINE_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTIONLINE_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTION_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_BDG_SECTION_SUBDIV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CAMERA (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CEILING_GRID_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_RESULT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CLIP_VOLUME_RESULT_SUBDIV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_COLUMN_GRID_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CONFIG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_LAYOUT_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_CURTAIN_WALL_UNIT_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DISPLAYTHEME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_ELEV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_NOMINAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_PLAN_HEKTO (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_THRESHOLD_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_DOOR_THRESHOLD_SYMBOL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_EDITINPLACEPROFILE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ENT_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_GRID_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_CURVE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_GRID2D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_LAYOUT_GRID3D (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASKBLOCK_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASKBLOCK_REF_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_ELEM_SCHEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MASS_GROUP_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MATERIAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_MVBLOCK_REF_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_OPENING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_OPENINGBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_OPENING_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_POLYGON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_POLYGON_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_POLYGON_TRUECOLOUR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_PROFILEBASED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_RAILING_PLAN_COMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOFSLAB_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOF_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOF_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ROOF_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SCHEDULE_TABLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SLAB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SLAB_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SLAB_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SLICE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_DIAGRAM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_BOUNDARY_SCHEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_DECOMPOSED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_SPACE_VOLUME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_COMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_PLAN_OVERLAPPING (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_STAIR_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL_GRAPH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WALL_SCHEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOWASSEMBLY_SILL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ASSEMBLY_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_ELEV (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_MODEL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_NOMINAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_RCP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_WINDOW_SILL_PLAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_REP_ZONE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_RAILING_PLAN_COMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_100 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_50 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DISP_ROPS_STAIR_PLAN_COMMON (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_DOOR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ENDCAP_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_FRAME_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_GRID_ASSEMBLY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LAYERKEY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LIST_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_LIST_ITEM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MASKBLOCK_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MASS_ELEM_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MATERIAL_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_MVBLOCK_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_OBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_OBJECT_GEOMETRY_VERSION_CONTAINER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_POLYGON_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_PROFILE_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_PROPERTY_SET_DEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_PROP_SET_OVERRIDE_CONTAINER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_RAILING_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_REF_DOC (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ROOFSLABEDGE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_ROOFSLAB_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SCHEDULE_DATA_FORMAT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SCHEDULE_TABLE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SLABEDGE_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SLAB_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_SPACE_STYLES (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_WINDER_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_BALANCED (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_MANUAL (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STAIR_WINDER_TYPE_SINGLE_POINT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_STDSIZE_OPENINGS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_TEXT_NOTE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VARS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VARS_ARCHBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VARS_DWG_SETUP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VARS_MUNICH (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_VARS_STRUCTUREBASE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WALLMOD_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WALL_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WINDOW_ASSEMBLY_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AEC_WINDOW_STYLE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMCONTEXTMGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGELIBOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGELIBRARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDDIN (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDDIN13715 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDGB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDGOST (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDGOST13715 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDISO (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDISO13715 (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTEDGESTANDARDJIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTFCFLIBOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTFCFLIBRARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTFORMULAUPDATEDISPATCHER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTGROUPOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTINTERNALREACTOR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTITEMFILTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTITEMFILTERBALLOONEDONLY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTITEMFILTERCUSTOM (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTITEMFILTERPARTS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTITEMFILTERSTDPARTS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTJOINTLIBOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTJOINTLIBRARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTNAMEDATTR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTNOTETEMPLATEDB (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTRANGEFLTR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSHEETFLTR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSURFPROCESS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSURFTEXTLIBOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSURFTEXTLIBRARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTSYSATTR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTVIEWFLTR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTWELDINGLIBOBJECT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMDTWELDINGLIBRARY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGOBJPROPCFG (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMGSETTINGSOBJ (Dwg_Object *obj);
-  EXPORT int dwg_setup_AMIMASTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_ADCIRCTRLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_ADLINCTRLINE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_BASE_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_BASE_VIEW_ORIENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_CLDFLTS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_DRAWING_MGR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_DWGMGR_NAME (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_DWG_DOCUMENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_DWG_SHEET (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_DWG_VIEWPORT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_GREF_AXIS (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_GREF_PLANE (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_ORTHO_VIEW (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_ORTHO_VIEW_ORIENT (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VIEWDIMDIAMETER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VIEWDIMLINEAR (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VIEWDIMPARMAP (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VIEW_DISPLAY (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VIEW_SELECT_FILTER (Dwg_Object *obj);
-  EXPORT int dwg_setup_AM_VWNOTEADAPTER (Dwg_Object *obj);
   EXPORT int dwg_setup_ANGDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
   EXPORT int dwg_setup_ANNOTSCALEOBJECTCONTEXTDATA (Dwg_Object *obj);
   EXPORT int dwg_setup_ASSOCARRAYMODIFYACTIONBODY (Dwg_Object *obj);
@@ -14929,30 +15021,21 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
   EXPORT int dwg_setup_ASSOCROTATEDDIMACTIONBODY (Dwg_Object *obj);
   EXPORT int dwg_setup_BLOCKPROPERTIESTABLE (Dwg_Object *obj);
   EXPORT int dwg_setup_BLOCKPROPERTIESTABLEGRIP (Dwg_Object *obj);
-  EXPORT int dwg_setup_CAMSSTRUCTBTNSTATE (Dwg_Object *obj);
   EXPORT int dwg_setup_CONTEXTDATAMANAGER (Dwg_Object *obj);
   EXPORT int dwg_setup_CSACDOCUMENTOPTIONS (Dwg_Object *obj);
   EXPORT int dwg_setup_CURVEPATH (Dwg_Object *obj);
   EXPORT int dwg_setup_DMDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
-  EXPORT int dwg_setup_GEOMAPIMAGE (Dwg_Object *obj);
-  EXPORT int dwg_setup_IM_STATIC_MAN (Dwg_Object *obj);
-  EXPORT int dwg_setup_MAPIAMMODULE (Dwg_Object *obj);
   EXPORT int dwg_setup_MOTIONPATH (Dwg_Object *obj);
   EXPORT int dwg_setup_NAVISWORKSMODELDEF (Dwg_Object *obj);
-  EXPORT int dwg_setup_NEWSTDPARTPARLIST (Dwg_Object *obj);
   EXPORT int dwg_setup_ORDDIMOBJECTCONTEXTDATA (Dwg_Object *obj);
   EXPORT int dwg_setup_POINTPATH (Dwg_Object *obj);
   EXPORT int dwg_setup_RADIMLGOBJECTCONTEXTDATA (Dwg_Object *obj);
   EXPORT int dwg_setup_RADIMOBJECTCONTEXTDATA (Dwg_Object *obj);
   EXPORT int dwg_setup_SUNSTUDY (Dwg_Object *obj);
-  EXPORT int dwg_setup_SYSTEM_VAR_BASE (Dwg_Object *obj);
   EXPORT int dwg_setup_TVDEVICEPROPERTIES (Dwg_Object *obj);
   //EXPORT int dwg_setup_ABSHDRAWINGSETTINGS (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACAECUSTOBJ (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACAEEEMGROBJ (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACAMGHOLECHARTSTDCSN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACAMGHOLECHARTSTDDIN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACAMGHOLECHARTSTDISO (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACAMGRCOMPDEFSET (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACAMMVDBACKUPOBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACAMWBLOCKTEMPENTS (Dwg_Object *obj);
@@ -14967,31 +15050,11 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMAPLEGENDITEMDBOBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMAPMAPVIEWPORTDBOBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMAPPRINTLAYOUTELEMENTDBOBJECTCONTAINER (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMBOMSTANDARDANSI (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMBOMSTANDARDCSN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMBOMSTANDARDDIN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMBOMSTANDARDISO (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMDETAILTANDARDCUSTOM (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMEDRAWINGMAN (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMEVIEW (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACME_DATABASE (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACME_DOCUMENT (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACMPICKOBJ (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDANSI (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDCSN2002 (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDCUSTOM (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDDIN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDISO (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSECTIONSTANDARDISO2001 (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSURFSTANDARDANSI (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSURFSTANDARDCSN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSURFSTANDARDDIN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSURFSTANDARDISO (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMSURFSTANDARDISO2002 (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMWELDSTANDARDANSI (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMWELDSTANDARDCSN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMWELDSTANDARDDIN (Dwg_Object *obj);
-  //EXPORT int dwg_setup_ACMWELDSTANDARDISO (Dwg_Object *obj);
   //EXPORT int dwg_setup_ACSH_SUBENT_MATERIAL_CLASS (Dwg_Object *obj);
   //EXPORT int dwg_setup_AC_AM_DIRTY_NODES (Dwg_Object *obj);
   //EXPORT int dwg_setup_AC_AM_TRANSFORM_GHOST (Dwg_Object *obj);
@@ -15071,7 +15134,6 @@ EXPORT int dwg_setup_ASSOCARRAYRECTANGULARPARAMETERS (Dwg_Object *obj);
   //EXPORT int dwg_setup_IRD_OBJ_RECORD (Dwg_Object *obj);
   //EXPORT int dwg_setup_MAPFSMRVOBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_MAPGWSUNDOOBJECT (Dwg_Object *obj);
-  //EXPORT int dwg_setup_MAPIAMMOUDLE (Dwg_Object *obj);
   //EXPORT int dwg_setup_MAPMETADATAOBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_MAPRESOURCEMANAGEROBJECT (Dwg_Object *obj);
   //EXPORT int dwg_setup_MOVEACTIONENTITY (Dwg_Object *obj);

@@ -165,7 +165,7 @@ $structs{abstractobject_ASSOCARRAYPARAMETERS}++;
 
 # get BITCODE_ macro types for each struct field, also of the classes of
 # the plugins, which are in their own headers: include/dwg-NAME.h
-my @plugins = qw(aec aecc am);
+my @plugins = qw(aec aecc am acid);
 my ( %PLUGIN, %PLUGIN_STRUCT, $hdrs );
 for my $file ( $hdr, map {"$topdir/include/dwg-$_.h"} @plugins ) {
     open my $fh, "<", $file or die "$file: $!";
@@ -679,6 +679,7 @@ dxfin_spec "$srcdir/dwg.spec";
 }
 $DXF{'ACIDBLOCKREFERENCE'} = { %{ $DXF{'INSERT'} } };
 dxfin_spec "$srcdir/dwg2.spec";
+dxfin_spec "$srcdir/acid.spec";
 $DXF{'BLOCK'}->{'name'}                           = 2;     # and 3
 $DXF{'BLOCK'}->{'filename'}                       = 4;
 $DXF{'3DLINE'}->{'thickness'}                     = 39;
@@ -965,7 +966,9 @@ my %DXFNAME = (
 {
     open my $fh, "<", "$srcdir/classes.inc" or die "classes.inc: $!";
     while (<$fh>) {
-        if (/^\s*(?:AECC?|AM)_CLASS_CPP_DXF\s*\(ACTION,\s*(\w+),\s*(\w+),/) {
+        if (/^\s*(?:AECC?|AM)(?:_UNSTABLE|)_CLASS_CPP_DXF\s*\(ACTION,\s*(\w+),\s*(\w+),/
+            )
+        {
             $DXFNAME{$1} = $2 unless exists $DXFNAME{$1};
         }
     }
@@ -2255,6 +2258,8 @@ while (<$in>) {
     }
     elsif (
         /^\s*UNSTABLE_CLASS(?:_DXF|_CPP|)(?:_ALLOW_DXF|)\s*\(ACTION,\s+(.+?)[,\)]/
+        or
+        /^\s*(?:ACID_CLASS(?:_ALLOW_DXF|)|(?:AEC|AM)_UNSTABLE_CLASS(?:_CPP_DXF|)|AECC_UNSTABLE_CLASS)\s*\(ACTION,\s+(.+?)[,\)]/
         )
     {
         $UNSTABLE{$1}++;
@@ -2906,14 +2911,27 @@ while (<$in>) {
         out_classes( $out, \@entity_names, \%STABLEVAR, $tmpl );
         out_classes( $out, \@object_names, \%STABLEVAR, $tmpl );
         print $out "/* unstable */\n";
-        out_classes( $out, \@entity_names, \%UNSTABLE, $tmpl );
-        out_classes( $out, \@object_names, \%UNSTABLE, $tmpl );
+        my %UNSTABLE_CORE
+            = map { $_ => 1 } grep { !$PLUGIN{$_} } keys %UNSTABLE;
+        my %DEBUGGING_CORE
+            = map { $_ => 1 } grep { !$PLUGIN{$_} } keys %DEBUGGING;
+        my %IN_PLUGIN = map { $_ => 1 }
+            grep { $PLUGIN{$_} } keys %UNSTABLE, keys %DEBUGGING;
+        out_classes( $out, \@entity_names, \%UNSTABLE_CORE, $tmpl );
+        out_classes( $out, \@object_names, \%UNSTABLE_CORE, $tmpl );
+        print $out "/* in a plugin, not for the bindings. The debugging\n";
+        print $out
+            "   classes of a plugin are also compiled in a release */\n";
+        print $out "#ifndef SWIG\n";
+        out_classes( $out, \@entity_names, \%IN_PLUGIN, $tmpl );
+        out_classes( $out, \@object_names, \%IN_PLUGIN, $tmpl );
+        print $out "#endif\n";
         print $out "#ifdef DEBUG_CLASSES\n";
-        out_classes( $out, \@entity_names,    \%DEBUGGING, "  " . $tmpl );
-        out_classes( $out, \@object_names,    \%DEBUGGING, "  " . $tmpl );
-        out_classes( $out, \@entity_names,    \%UNHANDLED, "  //" . $tmpl );
-        out_classes( $out, \@object_names,    \%UNHANDLED, "  //" . $tmpl );
-        out_classes( $out, \@unhandled_names, \%UNHANDLED, "  //" . $tmpl );
+        out_classes( $out, \@entity_names, \%DEBUGGING_CORE, "  " . $tmpl );
+        out_classes( $out, \@object_names, \%DEBUGGING_CORE, "  " . $tmpl );
+        out_classes( $out, \@entity_names, \%UNHANDLED,      "  //" . $tmpl );
+        out_classes( $out, \@object_names, \%UNHANDLED,      "  //" . $tmpl );
+        out_classes( $out, \@unhandled_names, \%UNHANDLED,   "  //" . $tmpl );
         print $out "#endif\n";
 
         print $out "// clang-format: on\n";

@@ -2436,7 +2436,7 @@ add_eed (Dwg_Object *restrict obj, const char *restrict name,
         else
           {
             /* code [RC] + length [RS] + 2*len [TU] */
-            if (len && len < 32767)
+            if (str && len < 32767)
               {
                 BITCODE_TU tu = bit_utf8_to_TU (str, 0);
                 len = bit_wcs2len (tu) & 0x0FFFFFFF;
@@ -3424,10 +3424,9 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   Dwg_Entity_MESH *o = obj->tio.entity->tio.MESH;
   int j = 0;
   int vector = 0;
-
-  // No DXF group maps these trailing mesh flags; preserve stable defaults.
-  o->unknown_b1 = 1;
-  o->unknown_b2 = 0;
+  int k = -1;         // the current subent override
+  int p = -1;         // its current prop
+  int want_value = 0; // the value of a prop of type 2 follows
 
   // valid entry code: 91, the subdivision level
   if (pair->code == 91)
@@ -3443,6 +3442,73 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 
       if (pair == NULL || pair->code == 0)
         return pair;
+      else if (vector == 96 && pair->code == 91)
+        {
+          k++;
+          p = -1;
+          want_value = 0;
+          if (k >= (int)o->num_subent_overrides)
+            goto mesh_error;
+          o->subent_overrides[k].parent = o;
+          o->subent_overrides[k].subent = pair->value.u;
+          LOG_TRACE ("MESH.subent_overrides[%d].subent = %u [BL 91]\n", k,
+                     pair->value.u);
+        }
+      else if (vector == 96 && pair->code == 92)
+        {
+          Dwg_MESH_subent_override *ov;
+          if (k < 0 || k >= (int)o->num_subent_overrides || pair->value.u > 4)
+            goto mesh_error;
+          ov = &o->subent_overrides[k];
+          free (ov->props);
+          ov->props = NULL;
+          ov->num_props = pair->value.u;
+          LOG_TRACE ("MESH.subent_overrides[%d].num_props = %u [BL 92]\n", k,
+                     pair->value.u);
+          if (ov->num_props)
+            {
+              ov->props = (Dwg_MESH_subent_prop *)xcalloc (
+                  ov->num_props, sizeof (Dwg_MESH_subent_prop));
+              if (!ov->props)
+                {
+                  ov->num_props = 0;
+                  return NULL;
+                }
+            }
+        }
+      else if (vector == 96
+               && (pair->code == 62 || pair->code == 420 || pair->code == 330))
+        {
+          Dwg_MESH_subent_prop *pr;
+          if (k < 0 || k >= (int)o->num_subent_overrides || p < 0
+              || p >= (int)o->subent_overrides[k].num_props)
+            goto mesh_error;
+          pr = &o->subent_overrides[k].props[p];
+          if (pair->code == 62)
+            {
+              pr->color.index = pair->value.i;
+              LOG_TRACE ("MESH.subent_overrides[%d].props[%d].color.index = "
+                         "%d [CMC 62]\n",
+                         k, p, pair->value.i);
+            }
+          else if (pair->code == 420)
+            {
+              pr->color.rgb = pair->value.u;
+              pr->color.method = 0xc2;
+              LOG_TRACE ("MESH.subent_overrides[%d].props[%d].color.rgb = "
+                         "0x%x [CMC 420]\n",
+                         k, p, pair->value.u);
+            }
+          else
+            {
+              pr->material
+                  = dwg_add_handleref (obj->parent, 5, pair->value.u, obj);
+              LOG_TRACE (
+                  "MESH.subent_overrides[%d].props[%d].material = " FORMAT_REF
+                  " [H 330]\n",
+                  k, p, ARGS_REF (pr->material));
+            }
+        }
       else if (pair->code == 92)
         {
           j = 0;
@@ -3584,21 +3650,48 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
             }
           else if (vector == 95)
             {
-              free (o->crease);
-              o->crease = NULL;
-              o->num_crease = pair->value.u;
-              LOG_TRACE ("MESH.num_crease = %u [BL %d]\n", pair->value.u,
-                         pair->code);
-              if (pair->value.u) // from face - to face
+              // after the creases: the subent overrides
+              vector = 96;
+              k = -1;
+              o->num_subent_overrides = pair->value.u;
+              LOG_TRACE ("MESH.num_subent_overrides = %u [BL %d]\n",
+                         pair->value.u, pair->code);
+              if (pair->value.u)
                 {
-                  o->crease
-                      = (double *)xcalloc (o->num_crease, sizeof (double));
-                  if (!o->crease)
+                  o->subent_overrides = (Dwg_MESH_subent_override *)xcalloc (
+                      o->num_subent_overrides,
+                      sizeof (Dwg_MESH_subent_override));
+                  if (!o->subent_overrides)
                     {
-                      o->num_crease = 0;
+                      o->num_subent_overrides = 0;
                       return NULL;
                     }
                 }
+            }
+          else if (vector == 96 && k >= 0 && k < (int)o->num_subent_overrides
+                   && o->subent_overrides[k].props)
+            {
+              Dwg_MESH_subent_override *ov = &o->subent_overrides[k];
+              if (want_value && p >= 0 && p < (int)ov->num_props)
+                {
+                  ov->props[p].value = pair->value.u;
+                  LOG_TRACE ("MESH.subent_overrides[%d].props[%d].value = %u "
+                             "[BL %d]\n",
+                             k, p, pair->value.u, pair->code);
+                  want_value = 0;
+                }
+              else if (p + 1 < (int)ov->num_props)
+                {
+                  p++;
+                  ov->props[p].parent = ov;
+                  ov->props[p].type = pair->value.u;
+                  want_value = pair->value.u == 2;
+                  LOG_TRACE ("MESH.subent_overrides[%d].props[%d].type = %u "
+                             "[BL %d]\n",
+                             k, p, pair->value.u, pair->code);
+                }
+              else
+                goto mesh_error;
             }
           else
             goto mesh_error;
@@ -3608,8 +3701,8 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           if (vector == 95)
             {
               CHK_array (j, crease);
-              o->crease[j] = pair->value.u;
-              LOG_TRACE ("MESH.crease[%d] = %u [BD %d]\n", j, pair->value.u,
+              o->crease[j] = pair->value.d;
+              LOG_TRACE ("MESH.crease[%d] = %f [BD %d]\n", j, pair->value.d,
                          pair->code);
               j++;
             }
@@ -7790,16 +7883,16 @@ add_RENDERSETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
 
   FIELD_BL (class_version, 90);
   FIELD_T (name, 1);
-  FIELD_B (fog_enabled, 290);
-  FIELD_B (fog_background_enabled, 290);
+  FIELD_B (materials_enabled, 290);
+  FIELD_B (texture_sampling, 290);
   FIELD_B (backfaces_enabled, 290);
-  FIELD_B (environ_image_enabled, 290);
-  FIELD_T (environ_image_filename, 1);
+  FIELD_B (shadows_enabled, 290);
+  FIELD_T (preview_image_file_name, 1);
   FIELD_T (description, 1);
   FIELD_BL (display_index, 90);
   SINCE (R_2013)
   {
-    FIELD_B (has_predefined, 290);
+    FIELD_B (is_predefined, 290);
   }
   return NULL;
 }
@@ -7871,14 +7964,14 @@ add_MENTALRAYRENDERSETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_BL (mr_version, 90);
   FIELD_BL (sampling_min, 90);
   FIELD_BL (sampling_max, 90);
-  FIELD_BS (sampling_mr_filter, 70);
+  FIELD_BL (sampling_mr_filter, 70);
   FIELD_BD (sampling_filter1, 40);
   FIELD_BD (sampling_filter2, 40);
   FIELD_BD (sampling_contrast_color1, 40);
   FIELD_BD (sampling_contrast_color2, 40);
   FIELD_BD (sampling_contrast_color3, 40);
   FIELD_BD (sampling_contrast_color4, 40);
-  FIELD_BS (shadow_mode, 70);
+  FIELD_BL (shadow_mode, 70);
   FIELD_B (shadow_maps_enabled, 290);
   FIELD_B (ray_tracing_enabled, 290);
   FIELD_BL (ray_trace_depth1, 90);
@@ -7900,15 +7993,15 @@ add_MENTALRAYRENDERSETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_BD (fg_sample_radius1, 40);
   FIELD_BD (fg_sample_radius2, 40);
   FIELD_BD (light_luminance_scale, 40);
-  FIELD_BS (diagnostics_mode, 70);
-  FIELD_BS (diagnostics_grid_mode, 70);
+  FIELD_BL (diagnostics_mode, 70);
+  FIELD_BL (diagnostics_grid_mode, 70);
   FIELD_BD (diagnostics_grid_float, 40);
-  FIELD_BS (diagnostics_photon_mode, 70);
-  FIELD_BS (diagnostics_bsp_mode, 70);
+  FIELD_BL (diagnostics_photon_mode, 70);
+  FIELD_BL (diagnostics_bsp_mode, 70);
   FIELD_B (export_mi_enabled, 290);
-  FIELD_T (mr_description, 1);
+  FIELD_T (export_mi_file_name, 1);
   FIELD_BL (tile_size, 90);
-  FIELD_BS (tile_order, 70);
+  FIELD_BL (tile_order, 70);
   FIELD_BL (memory_limit, 90);
   FIELD_B (diagnostics_samples_mode, 290);
   FIELD_BD (energy_multiplier, 40);
@@ -7931,7 +8024,7 @@ add_RAPIDRTRENDERSETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_BL (filter_type, 70);
   FIELD_BD (filter_width, 40);
   FIELD_BD (filter_height, 40);
-  FIELD_B (has_predefined, 290);
+  FIELD_B (is_predefined, 290);
   return NULL;
 }
 
@@ -8360,12 +8453,12 @@ add_ASSOCPERSSUBENTMANAGER (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   Dwg_Data *dwg = obj->parent;
 
   EXPECT_UINT_DXF ("class_version", 90, BL);
-  FIELD_BL (unknown_3, 90);
+  FIELD_BL (naming_version, 90);
   FIELD_BL (unknown_0, 90);
   FIELD_BL (unknown_2, 90);
 
   FIELD_BL (unknown_bl1, 90);
-  FIELD_BL (unknown_bl2, 90);
+  FIELD_BL (num_records, 90);
   FIELD_BL (num_steps, 90);
   free (o->steps);
   o->steps = NULL;
@@ -8412,14 +8505,14 @@ add_ASSOCPERSSUBENTMANAGER (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
         }
     }
 
-  FIELD_BL (unknown_bl3, 90);
+  FIELD_BL (num_used_ids, 90);
 
   pair = dxf_read_pair (dat);
   if (!pair || pair->code != 290)
     return pair;
-  o->unknown_b4 = pair->value.i ? 1 : 0;
-  LOG_TRACE ("%s.unknown_b4 = %d [B %d]\n", obj->name, o->unknown_b4,
-             pair->code);
+  o->is_created_in_hammer_beta2 = pair->value.i ? 1 : 0;
+  LOG_TRACE ("%s.is_created_in_hammer_beta2 = %d [B %d]\n", obj->name,
+             o->is_created_in_hammer_beta2, pair->code);
   dxf_free_pair (pair);
   return NULL;
 }
@@ -8745,33 +8838,64 @@ add_ASSOCSURFACEACTIONBODY (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
       || dxf_expect_int (dat, obj->name, "sab.is_semi_assoc", 290, &v, &pair))
     return pair;
   sab->is_semi_assoc = v ? 1 : 0;
-  if (dxf_expect_BL (dat, obj->name, "sab.l2", 90, &sab->l2, &pair)
-      || dxf_expect_int (dat, obj->name, "sab.is_semi_ovr", 290, &v, &pair))
+  if (dxf_expect_BL (dat, obj->name, "sab.action_step_id", 90,
+                     &sab->action_step_id, &pair)
+      || dxf_expect_int (dat, obj->name,
+                         "sab.has_transform_after_initial_creation", 290, &v,
+                         &pair))
     return pair;
-  sab->is_semi_ovr = v ? 1 : 0;
-  if (dxf_expect_int (dat, obj->name, "sab.grip_status", 70, &v, &pair))
-    return pair;
-  sab->grip_status = (BITCODE_BS)v;
-  pair = dxf_read_pair (dat);
-  if (!pair || pair->code != 100 || !pair->value.s.ptr
-      || strNE (pair->value.s.ptr, "AcDbAssocPathBasedSurfaceActionBody"))
+  sab->has_transform_after_initial_creation = v ? 1 : 0;
+  if (sab->has_transform_after_initial_creation)
     {
-      LOG_ERROR ("%s: Unexpected DXF code %d, expected the "
-                 "AcDbAssocPathBasedSurfaceActionBody subclass",
-                 obj->name, pair ? pair->code : -1);
-      return pair;
+      int i;
+      free (sab->transform_after_initial_creation);
+      sab->transform_after_initial_creation
+          = (BITCODE_BD *)xcalloc (16, sizeof (BITCODE_BD));
+      if (!sab->transform_after_initial_creation)
+        return NULL;
+      for (i = 0; i < 16; i++)
+        {
+          pair = dxf_read_pair (dat);
+          if (!pair || pair->code != 40)
+            {
+              LOG_ERROR ("%s: Unexpected DXF code %d, expected 40 for "
+                         "sab.transform_after_initial_creation",
+                         obj->name, pair ? pair->code : -1);
+              return pair;
+            }
+          sab->transform_after_initial_creation[i] = pair->value.d;
+          LOG_TRACE ("%s.sab.transform_after_initial_creation[%d] = %f "
+                     "[BD 40]\n",
+                     obj->name, i, pair->value.d);
+          dxf_free_pair (pair);
+        }
     }
-  dxf_free_pair (pair);
-  if (dxf_expect_BL (dat, obj->name, "pbsab_status", 90, &o->pbsab_status,
-                     &pair))
+  if (dxf_expect_int (dat, obj->name, "sab.previous_evaluation_status", 70, &v,
+                      &pair))
     return pair;
-  // the own subclass
+  sab->previous_evaluation_status = (BITCODE_BS)v;
   pair = dxf_read_pair (dat);
-  if (!pair || pair->code != 100)
+  if (!pair || pair->code != 100 || !pair->value.s.ptr)
     {
       LOG_ERROR ("%s: Unexpected DXF code %d, expected the subclass",
                  obj->name, pair ? pair->code : -1);
       return pair;
+    }
+  // not with the fillet and the offset surface
+  if (strEQc (pair->value.s.ptr, "AcDbAssocPathBasedSurfaceActionBody"))
+    {
+      dxf_free_pair (pair);
+      if (dxf_expect_BL (dat, obj->name, "pbsab_status", 90, &o->pbsab_status,
+                         &pair))
+        return pair;
+      // the own subclass
+      pair = dxf_read_pair (dat);
+      if (!pair || pair->code != 100)
+        {
+          LOG_ERROR ("%s: Unexpected DXF code %d, expected the subclass",
+                     obj->name, pair ? pair->code : -1);
+          return pair;
+        }
     }
   dxf_free_pair (pair);
 
@@ -8794,22 +8918,30 @@ add_ASSOCSURFACEACTIONBODY (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
             continue;
           used |= 1U << idx;
           found = 1;
-          if (strEQc (f->type, "2RD"))
+          if (strEQc (f->type, "2RD") || strEQc (f->type, "3BD"))
             {
-              BITCODE_2RD *pt = (BITCODE_2RD *)((char *)o + f->offset);
-              pt->x = pair->value.d;
-              dxf_free_pair (pair);
-              pair = dxf_read_pair (dat);
-              if (!pair || pair->code != f->dxf + 10)
+              double *pt = (double *)((char *)o + f->offset);
+              const int n = *f->type - '0';
+              int k;
+              pt[0] = pair->value.d;
+              for (k = 1; k < n; k++)
                 {
-                  LOG_ERROR ("%s: Unexpected DXF code %d, expected %d for %s",
-                             obj->name, pair ? pair->code : -1, f->dxf + 10,
-                             f->name);
-                  return pair;
+                  dxf_free_pair (pair);
+                  pair = dxf_read_pair (dat);
+                  if (!pair || pair->code != f->dxf + 10 * k)
+                    {
+                      LOG_ERROR (
+                          "%s: Unexpected DXF code %d, expected %d for %s",
+                          obj->name, pair ? pair->code : -1, f->dxf + 10 * k,
+                          f->name);
+                      return pair;
+                    }
+                  pt[k] = pair->value.d;
                 }
-              pt->y = pair->value.d;
-              LOG_TRACE ("%s.%s = (%f, %f) [2RD %d]\n", obj->name, f->name,
-                         pt->x, pt->y, f->dxf);
+              LOG_TRACE ("%s.%s = (%f, %f", obj->name, f->name, pt[0], pt[1]);
+              if (n == 3)
+                LOG_TRACE (", %f", pt[2]);
+              LOG_TRACE (") [%s %d]\n", f->type, f->dxf);
             }
           else
             {
@@ -9187,26 +9319,6 @@ add_POINTCLOUD (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_3BD (origin, 10);
   FIELD_T (saved_filename, 1);
   FIELD_BL (num_source_files, 90);
-  if (!o->num_source_files)
-    {
-      FIELD_3BD (extents_min, 11);
-      FIELD_3BD (extents_max, 12);
-      FIELD_BL (numpoints, 92);
-      FIELD_T (ucs_name, 3);
-      FIELD_3BD (ucs_origin, 13);
-      FIELD_3BD (ucs_x_dir, 210);
-      FIELD_3BD (ucs_y_dir, 211);
-      FIELD_3BD (ucs_z_dir, 212);
-      FIELD_HANDLE (pointclouddef, 5, 330);
-      FIELD_HANDLE (reactor, 3, 360);
-      FIELD_B (show_intensity, 290);
-      FIELD_BS (intensity_scheme, 71);
-      NEXT_BD (min_intensity, 40);
-      NEXT_BD (max_intensity, 41);
-      NEXT_BD (intensity_low_treshold, 42);
-      NEXT_BD (intensity_high_treshold, 43);
-    }
-#  undef NEXT_BD
   if (o->num_source_files)
     {
       if (o->num_source_files > 100000)
@@ -9234,6 +9346,126 @@ add_POINTCLOUD (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
           pair = NULL;
         }
     }
+  FIELD_3BD (extents_min, 11);
+  FIELD_3BD (extents_max, 12);
+  // 160 since r2010, before the high and low half as 91 and 92
+  pair = dxf_read_pair (dat);
+  if (pair && pair->code == 160)
+    o->numpoints = pair->value.rll;
+  else if (pair && pair->code == 91)
+    {
+      const uint64_t hi = pair->value.u;
+      dxf_free_pair (pair);
+      if (!dxf_next (&pair, dat, 92, obj->name, "numpoints"))
+        return pair;
+      o->numpoints = (hi << 32) | pair->value.u;
+    }
+  else
+    {
+      LOG_ERROR ("%s: Unexpected DXF code %d, expected 160 or 91 for "
+                 "numpoints",
+                 obj->name, pair ? pair->code : -1);
+      return pair;
+    }
+  LOG_TRACE ("%s.numpoints = " FORMAT_RLL " [RLL %d]\n", obj->name,
+             o->numpoints, pair->code);
+  dxf_free_pair (pair);
+  pair = NULL;
+  FIELD_T (ucs_name, 3);
+  FIELD_3BD (ucs_origin, 13);
+  FIELD_3BD (ucs_x_dir, 210);
+  FIELD_3BD (ucs_y_dir, 211);
+  FIELD_3BD (ucs_z_dir, 212);
+  if (o->class_version > 1)
+    {
+      FIELD_HANDLE (pointclouddef, 4, 340);
+      FIELD_HANDLE (reactor, 3, 360);
+      FIELD_B (show_intensity, 290);
+      FIELD_BS (intensity_scheme, 71);
+      NEXT_BD (min_intensity, 40);
+      NEXT_BD (max_intensity, 41);
+      NEXT_BD (intensity_low_treshold, 42);
+      NEXT_BD (intensity_high_treshold, 43);
+      FIELD_B (show_clipping, 291);
+      FIELD_BL (num_clippings, 93);
+      if (o->num_clippings > 10000)
+        {
+          LOG_ERROR ("Invalid %s.num_clippings %u", obj->name,
+                     o->num_clippings);
+          o->num_clippings = 0;
+          return NULL;
+        }
+      if (o->num_clippings)
+        {
+          o->clippings = (Dwg_POINTCLOUD_Clippings *)xcalloc (
+              o->num_clippings, sizeof (Dwg_POINTCLOUD_Clippings));
+          if (!o->clippings)
+            {
+              o->num_clippings = 0;
+              return NULL;
+            }
+        }
+      // the codes 72, 94 and 14 plus the index
+      for (i = 0; i < o->num_clippings; i++)
+        {
+          Dwg_POINTCLOUD_Clippings *c = &o->clippings[i];
+          BITCODE_BL j;
+          c->parent = o;
+          if (!dxf_next (&pair, dat, 72 + (int)i, obj->name, "clippings.type"))
+            return pair;
+          c->type = (BITCODE_BS)pair->value.i;
+          LOG_TRACE ("%s.clippings[%u].type = %d [BS %d]\n", obj->name, i,
+                     pair->value.i, pair->code);
+          dxf_free_pair (pair);
+          pair = NULL;
+          c->num_vertices = 2; // box or rectangle
+          if (c->type == 3)    // polygon
+            {
+              if (!dxf_next (&pair, dat, 94 + (int)i, obj->name,
+                             "clippings.num_vertices"))
+                return pair;
+              c->num_vertices = pair->value.u;
+              dxf_free_pair (pair);
+              pair = NULL;
+              if (c->num_vertices > 100000)
+                {
+                  LOG_ERROR ("Invalid %s.clippings.num_vertices %u", obj->name,
+                             c->num_vertices);
+                  c->num_vertices = 0;
+                  return NULL;
+                }
+            }
+          if (c->num_vertices)
+            {
+              c->vertices = (BITCODE_2RD *)xcalloc (c->num_vertices,
+                                                    sizeof (BITCODE_2RD));
+              if (!c->vertices)
+                {
+                  c->num_vertices = 0;
+                  return NULL;
+                }
+            }
+          for (j = 0; j < c->num_vertices; j++)
+            {
+              if (!dxf_next (&pair, dat, 14 + (int)i, obj->name,
+                             "clippings.vertices"))
+                return pair;
+              c->vertices[j].x = pair->value.d;
+              dxf_free_pair (pair);
+              if (!dxf_next (&pair, dat, 24 + (int)i, obj->name,
+                             "clippings.vertices"))
+                return pair;
+              c->vertices[j].y = pair->value.d;
+              LOG_TRACE ("%s.clippings[%u].vertices[%u] = (%f, %f) [2RD "
+                         "%d]\n",
+                         obj->name, i, j, c->vertices[j].x, c->vertices[j].y,
+                         14 + (int)i);
+              dxf_free_pair (pair);
+              pair = NULL;
+            }
+        }
+    }
+#  undef NEXT_BD
   return NULL;
 }
 
@@ -9258,7 +9490,11 @@ add_POINTCLOUDEX (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_HANDLE (pointclouddefex, 5, 340);
   FIELD_HANDLE (reactor, 3, 360);
   FIELD_T (name, 1);
-  FIELD_B (show_intensity, 291);
+  FIELD_B (geolocate, 291);
+  if (o->geolocate)
+    {
+      FIELD_T (geo_coordsys_id, 1);
+    }
   FIELD_BS (stylization_type, 71);
   FIELD_T (intensity_colorscheme, 1);
   FIELD_T (cur_colorscheme, 1);
@@ -9274,24 +9510,21 @@ add_POINTCLOUDEX (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   FIELD_B (elevation_as_gradient, 294);
   FIELD_B (show_cropping, 295);
   FIELD_BL (num_croppings, 92);
-  if (!o->num_croppings)
-    {
-      FIELD_BL (unknown_bl0, 93);
-      FIELD_BL (unknown_bl1, 93);
-      return NULL;
-    }
   if (o->num_croppings > 100000)
     {
       LOG_ERROR ("Invalid %s.num_croppings %u", obj->name, o->num_croppings);
       o->num_croppings = 0;
       return NULL;
     }
-  o->croppings = (Dwg_POINTCLOUDEX_Croppings *)xcalloc (
-      o->num_croppings, sizeof (Dwg_POINTCLOUDEX_Croppings));
-  if (!o->croppings)
+  if (o->num_croppings)
     {
-      o->num_croppings = 0;
-      return NULL;
+      o->croppings = (Dwg_POINTCLOUDEX_Croppings *)xcalloc (
+          o->num_croppings, sizeof (Dwg_POINTCLOUDEX_Croppings));
+      if (!o->croppings)
+        {
+          o->num_croppings = 0;
+          return NULL;
+        }
     }
   for (i = 0; i < o->num_croppings; i++)
     {
@@ -9342,6 +9575,59 @@ add_POINTCLOUDEX (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
         if (!dxf_next_xyz (&pair, dat, 13, &c->pts[j], obj->name,
                            "croppings.pts"))
           return pair;
+    }
+  // the scans and regions which are switched off
+  FIELD_BL (num_invisible_scans, 93);
+  if (o->num_invisible_scans > 100000)
+    {
+      LOG_ERROR ("Invalid %s.num_invisible_scans %u", obj->name,
+                 o->num_invisible_scans);
+      o->num_invisible_scans = 0;
+      return NULL;
+    }
+  if (o->num_invisible_scans)
+    {
+      o->invisible_scans
+          = (BITCODE_T *)xcalloc (o->num_invisible_scans, sizeof (BITCODE_T));
+      if (!o->invisible_scans)
+        {
+          o->num_invisible_scans = 0;
+          return NULL;
+        }
+    }
+  for (i = 0; i < o->num_invisible_scans; i++)
+    {
+      if (!dxf_next (&pair, dat, 1, obj->name, "invisible_scans"))
+        return pair;
+      o->invisible_scans[i] = dxf_add_T (dwg, pair->value.s.ptr);
+      dxf_free_pair (pair);
+      pair = NULL;
+    }
+  FIELD_BL (num_invisible_regions, 93);
+  if (o->num_invisible_regions > 100000)
+    {
+      LOG_ERROR ("Invalid %s.num_invisible_regions %u", obj->name,
+                 o->num_invisible_regions);
+      o->num_invisible_regions = 0;
+      return NULL;
+    }
+  if (o->num_invisible_regions)
+    {
+      o->invisible_regions = (BITCODE_BL *)xcalloc (o->num_invisible_regions,
+                                                    sizeof (BITCODE_BL));
+      if (!o->invisible_regions)
+        {
+          o->num_invisible_regions = 0;
+          return NULL;
+        }
+    }
+  for (i = 0; i < o->num_invisible_regions; i++)
+    {
+      if (!dxf_next (&pair, dat, 93, obj->name, "invisible_regions"))
+        return pair;
+      o->invisible_regions[i] = pair->value.u;
+      dxf_free_pair (pair);
+      pair = NULL;
     }
   return NULL;
 }
@@ -9456,13 +9742,13 @@ add_POINTCLOUDCOLORMAP_ramps (Dwg_Object *restrict obj,
           c->parent = r;
           if (o->class_version >= 4)
             {
-              if (!dxf_next (&pair, dat, 91, obj->name, "ramps.unknown_bl"))
+              if (!dxf_next (&pair, dat, 91, obj->name, "ramps.color"))
                 return pair;
-              c->unknown_bl = pair->value.u;
+              c->color = pair->value.u;
               dxf_free_pair (pair);
-              if (!dxf_next (&pair, dat, 290, obj->name, "ramps.unknown_b"))
+              if (!dxf_next (&pair, dat, 290, obj->name, "ramps.visibility"))
                 return pair;
-              c->unknown_b = pair->value.i;
+              c->visibility = pair->value.i;
               dxf_free_pair (pair);
             }
           else
@@ -10214,6 +10500,62 @@ add_BLOCKUSERPARAMETER (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
     return pair;
   FIELD_BS (type, 170);
   return NULL;
+}
+
+/* ACIDSTREAM. The AcIdStream subclass was just read: class_version,
+   data_size (90) and the data in binary chunks (310).
+   Returns the next pair. */
+static Dxf_Pair *
+add_ACIDSTREAM (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
+{
+  Dwg_Object_ACIDSTREAM *o = obj->tio.object->tio.ACIDSTREAM;
+  Dxf_Pair *pair;
+  BITCODE_BL written = 0;
+
+  FIELD_BL (class_version, 90);
+  FIELD_BL (data_size, 90);
+  free (o->data);
+  o->data = NULL;
+  // the data is in the document, so it is never larger
+  if (o->data_size > dat->size)
+    {
+      LOG_ERROR ("Invalid %s.data_size " FORMAT_BL, obj->name, o->data_size);
+      o->data_size = 0;
+    }
+  if (o->data_size)
+    {
+      o->data = (BITCODE_TF)xcalloc (o->data_size, 1);
+      if (!o->data)
+        o->data_size = 0;
+    }
+  pair = dxf_read_pair (dat);
+  while (pair != NULL && pair->code == 310)
+    {
+      // dxf_read_binary already decoded hex to binary for text DXF
+      const size_t blen = pair->value.s.ptr ? pair->value.s.len : 0;
+      if (blen > (size_t)(o->data_size - written))
+        {
+          LOG_ERROR ("%s.data overflow: %" PRIuSIZE " + written " FORMAT_BL
+                     " > data_size " FORMAT_BL,
+                     obj->name, blen, written, o->data_size);
+        }
+      else if (blen)
+        {
+          memcpy (&o->data[written], pair->value.s.ptr, blen);
+          written += (BITCODE_BL)blen;
+        }
+      dxf_free_pair (pair);
+      pair = dxf_read_pair (dat);
+    }
+  if (written != o->data_size)
+    {
+      LOG_WARN ("%s.data_size " FORMAT_BL " with " FORMAT_BL " bytes of data",
+                obj->name, o->data_size, written);
+      o->data_size = written;
+    }
+  LOG_TRACE ("%s.data = TF " FORMAT_BL " bytes [TF 310]\n", obj->name,
+             o->data_size);
+  return pair;
 }
 
 /* LIGHTLIST. The AcDbLightList subclass was just read: class_version,
@@ -15796,6 +16138,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
             #include "aec.inc"
             #include "aecc.inc"
             #include "am.inc"
+            #include "acid.inc"
             default:
               LOG_WARN ("Unknown object %s", name);
               break;
@@ -15835,6 +16178,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
             #include "aec.inc"
             #include "aecc.inc"
             #include "am.inc"
+            #include "acid.inc"
             default:
               break;
             }
@@ -15952,7 +16296,13 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
       }
   }
   // more DXF defaults
-  if (obj->fixedtype == DWG_TYPE_LAYOUT)
+  if (obj->fixedtype == DWG_TYPE_SPLINE)
+    {
+      Dwg_Entity_SPLINE *o = obj->tio.entity->tio.SPLINE;
+      o->knot_tol = o->ctrl_tol = 1e-7;
+      o->fit_tol = 1e-10;
+    }
+  else if (obj->fixedtype == DWG_TYPE_LAYOUT)
     {
       Dwg_Object_LAYOUT *o = obj->tio.object->tio.LAYOUT;
       o->plotsettings.paper_units = 1.0; // default
@@ -16760,6 +17110,14 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto next_pair;
                   else
                     goto start_loop; /* failure */
+                }
+              else if (obj->fixedtype == DWG_TYPE_ACIDSTREAM
+                       && strEQc (subclass, "AcIdStream"))
+                {
+                  dxf_free_pair (pair);
+                  // returns with the next pair
+                  pair = add_ACIDSTREAM (obj, dat);
+                  goto start_loop;
                 }
               else if (obj->fixedtype == DWG_TYPE_LIGHTLIST
                        && strEQc (subclass, "AcDbLightList"))

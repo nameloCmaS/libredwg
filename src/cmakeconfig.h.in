@@ -1,5 +1,8 @@
 /* src/config.h.  Generated from cmakeconfig.h.in by cmake.  */
 
+#ifndef CONFIG_H
+#define CONFIG_H 1
+
 /* Defined to 1 on a cmake build */
 #define CMAKE_BUILD 1
 
@@ -35,6 +38,10 @@
 
 /* Define if a shared library will be built */
 #cmakedefine ENABLE_SHARED
+
+/* Define to 1 if the classes of the verticals are in plugins, as
+   libredwg-aec. */
+#cmakedefine USE_PLUGINS 1
 
 /* Define to 1 if mimalloc-override.h should be used. */
 #cmakedefine ENABLE_MIMALLOC
@@ -144,6 +151,9 @@
 
 /* Define to 1 if you have the `gettimeofday' function. */
 #cmakedefine HAVE_GETTIMEOFDAY
+
+/* Define to 1 if you have the `dladdr' function. */
+#cmakedefine HAVE_DLADDR 1
 
 /* Define if you have the iconv() function. */
 #cmakedefine HAVE_ICONV
@@ -406,3 +416,5 @@
 /* Define to the type of an unsigned integer type of width exactly 64 bits if
    such a type exists and the standard includes do not define it. */
 /* #undef uint64_t */
+
+#endif /* CONFIG_H */

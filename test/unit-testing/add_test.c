@@ -1384,6 +1384,38 @@ dxf_vertex_has (const char *file, const char *s, const size_t n)
   return 0;
 }
 
+static int
+test_write_solid_trace_elevation (void)
+{
+  const dwg_point_3d a = { 1, 2, 2.5 }, b = { 5, 6, -3 };
+  const dwg_point_2d pts[] = { { 3, 2 }, { 1, 4 }, { 3, 4 } };
+  const char file[] = "write_solid_trace_elevation.dxf";
+  Dwg_Data *dwg = dwg_new_Document (R_2013, 0, 0);
+  Dwg_Object *ms = dwg ? dwg_model_space_object (dwg) : NULL;
+  Dwg_Object_BLOCK_HEADER *block
+      = ms ? ms->tio.object->tio.BLOCK_HEADER : NULL;
+
+  failed = 0;
+  unlink (file);
+  if (!block || !dwg_add_SOLID (block, &a, &pts[0], &pts[1], &pts[2])
+      || !dwg_add_TRACE (block, &b, &pts[0], &pts[1], &pts[2])
+      || dxf_write_file (file, dwg, 1) >= DWG_ERR_CRITICAL)
+    fail ("write_solid_trace_elevation: cannot write binary DXF");
+  else
+    for (int code = 30; code <= 33; code++)
+      if (!dxfb_has_real (file, code, 2.5) || !dxfb_has_real (file, code, -3))
+        fail ("write_solid_trace_elevation: missing elevation at %d", code);
+  unlink (file);
+  if (dwg)
+    {
+      dwg_free (dwg);
+      free (dwg);
+    }
+  if (!numfailed ())
+    ok ("write_solid_trace_elevation");
+  return numfailed ();
+}
+
 /* GH #992: public dxf_write_file(), ASCII and binary, roundtrips.
    The binary DXF angles are in degrees, as in ASCII DXF. The VERTEX
    widths 0 are written, as a reader takes the POLYLINE widths. */
@@ -1424,7 +1456,6 @@ test_dxf_write_file (void)
       pline
           = dwg_add_POLYLINE_2D (mspace->tio.object->tio.BLOCK_HEADER, 2, pts);
       pline->start_width = pline->end_width = 2.5;
-      dwg->dirty_refs = 1; // resolve the new VERTEX handles
       unlink (file);
       error = dxf_write_file (file, dwg, binary);
       if (error >= DWG_ERR_CRITICAL)
@@ -1461,6 +1492,55 @@ test_dxf_write_file (void)
         ok ("dxf_write_file binary=%d", binary);
     }
   return ret;
+}
+
+/* The DXF writers find the VERTEX and SEQEND of the polylines added by
+   the API. */
+static int
+test_add_polyline_dxf_sequence (void)
+{
+  const dwg_point_2d p2[] = { { 1, 2 }, { 3, 4 } };
+  const dwg_point_3d p3[]
+      = { { 1, 2, 0 }, { 3, 4, 1 }, { 5, 6, 2 }, { 7, 8, 3 } };
+  const dwg_face faces[] = { { 1, 2, 3, 0 } };
+  const char file[] = "add_polyline_dxf_sequence.dxf";
+
+  failed = 0;
+  for (int k = 0; k < 4; k++)
+    {
+      Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+      Dwg_Object_BLOCK_HEADER *ms
+          = dwg_model_space_object (dwg)->tio.object->tio.BLOCK_HEADER;
+      Dwg_Data in = { 0 };
+      unsigned vertices = 0, seqends = 0;
+
+      if (k == 0)
+        dwg_add_POLYLINE_2D (ms, 2, p2);
+      else if (k == 1)
+        dwg_add_POLYLINE_3D (ms, 2, p3);
+      else if (k == 2)
+        dwg_add_POLYLINE_PFACE (ms, 4, 1, p3, faces);
+      else
+        dwg_add_POLYLINE_MESH (ms, 2, 2, p3);
+      unlink (file);
+      dxf_write_file (file, dwg, 0);
+      dwg_free (dwg);
+      free (dwg);
+      dxf_read_file (file, &in);
+      unlink (file);
+      for (BITCODE_BL i = 0; i < in.num_objects; i++)
+        {
+          vertices += !strncmp (in.object[i].name, "VERTEX", 6);
+          seqends += in.object[i].fixedtype == DWG_TYPE_SEQEND;
+        }
+      dwg_free (&in);
+      if (!vertices || seqends != 1)
+        fail ("add_polyline_dxf_sequence %d: %u VERTEX, %u SEQEND", k,
+              vertices, seqends);
+    }
+  if (!numfailed ())
+    ok ("add_polyline_dxf_sequence");
+  return numfailed ();
 }
 
 /* GHSA-vj62-wp5x-vw7v: a BLOCK_HEADER reconstructed from JSON or DXF may lack
@@ -2413,6 +2493,45 @@ test_dxf_union_selectors (void)
   free (dat.chain);
   return numfailed ();
 }
+static int
+test_dxf_empty_xdata_string (void)
+{
+  unsigned char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n0\nENDSEC\n"
+        "999\nTest an empty Unicode XDATA string between two nonempty "
+        "values.\n"
+        "0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n40\n100\nAcDbEntity\n8\n0\n"
+        "100\nAcDbLine\n10\n1\n20\n2\n30\n0\n11\n3\n21\n4\n31\n0\n"
+        "1001\nACAD\n1000\nbefore\n1000\n\n1000\nafter\n0\nENDSEC\n0\nEOF\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  int level = loglevel;
+  bool found = false;
+  failed = 0;
+  dwg.header.version = R_2013;
+  dat.chain = dxf;
+  dat.size = sizeof (dxf) - 1;
+  if (dwg_read_dxf (&dat, &dwg) < DWG_ERR_CRITICAL)
+    for (BITCODE_BL i = 0; i < dwg.num_objects; i++)
+      if (dwg.object[i].fixedtype == DWG_TYPE_LINE)
+        {
+          const Dwg_Object_Entity *e = dwg.object[i].tio.entity;
+          found = e->num_eed == 3 && e->eed[0].data && e->eed[1].data
+                  && e->eed[2].data && e->eed[1].data->code == 0
+                  && e->eed[1].data->u.eed_0.is_tu
+                  && e->eed[1].data->u.eed_0_r2007.length == 0
+                  && e->eed[0].data->u.eed_0_r2007.length == 6
+                  && e->eed[2].data->u.eed_0_r2007.length == 5;
+        }
+  dwg_free (&dwg);
+  loglevel = level;
+  if (found)
+    ok ("dxf_empty_xdata_string: kept the empty Unicode value");
+  else
+    fail ("dxf_empty_xdata_string: missing the empty Unicode value");
+  return numfailed ();
+}
+
 // The 330 and 331 of the AcDbXrecord payload stay in the payload, apart
 // from the owner and the reactor.
 static int
@@ -2767,6 +2886,56 @@ test_multileader_vertices (void)
     }
   dwg_free (&dwg);
   free (dat.chain);
+  return numfailed ();
+}
+
+static int
+test_dxf_spline_tolerances (void)
+{
+  static const char *const groups[]
+      = { "", "42\n0\n43\n0\n44\n0\n", "42\n0.125\n43\n0.25\n44\n0.5\n" };
+  static const double expected[][3]
+      = { { 1e-7, 1e-7, 1e-10 }, { 0, 0, 0 }, { 0.125, 0.25, 0.5 } };
+  const int level = loglevel;
+  failed = 0;
+  for (unsigned j = 0; j < 3; j++)
+    {
+      Dwg_Data dwg = { 0 };
+      Bit_Chain dat = { 0 };
+      unsigned char dxf[512];
+      bool found = false;
+      int size = snprintf (
+          (char *)dxf, sizeof (dxf),
+          "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n0\nENDSEC\n"
+          "999\nTest omitted, zero and nonzero DXF SPLINE tolerances.\n"
+          "0\nSECTION\n2\nENTITIES\n0\nSPLINE\n5\n40\n100\nAcDbEntity\n8\n0\n"
+          "100\nAcDbSpline\n70\n8\n71\n2\n72\n6\n73\n3\n74\n0\n%s"
+          "40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n"
+          "10\n0\n20\n0\n30\n0\n10\n1\n20\n2\n30\n0\n10\n2\n20\n0\n30\n0\n"
+          "0\nENDSEC\n0\nEOF\n",
+          groups[j]);
+      if (size > 0 && (size_t)size < sizeof (dxf))
+        {
+          dat.chain = dxf;
+          dat.size = (size_t)size;
+          if (dwg_read_dxf (&dat, &dwg) < DWG_ERR_CRITICAL)
+            for (BITCODE_BL i = 0; i < dwg.num_objects; i++)
+              if (dwg.object[i].fixedtype == DWG_TYPE_SPLINE)
+                {
+                  const Dwg_Entity_SPLINE *s
+                      = dwg.object[i].tio.entity->tio.SPLINE;
+                  found = s->knot_tol == expected[j][0]
+                          && s->ctrl_tol == expected[j][1]
+                          && s->fit_tol == expected[j][2];
+                }
+        }
+      dwg_free (&dwg);
+      loglevel = level;
+      if (found)
+        ok ("dxf_spline_tolerances: case %u", j);
+      else
+        fail ("dxf_spline_tolerances: case %u", j);
+    }
   return numfailed ();
 }
 
@@ -4277,15 +4446,19 @@ main (int argc, char *argv[])
 #endif
 #ifndef DISABLE_DXF
   error += test_dxf_union_selectors ();
+  error += test_dxf_empty_xdata_string ();
   error += test_dxf_xrecord_refs ();
   error += test_dxf_sat_v1 ();
+  error += test_dxf_spline_tolerances ();
   error += test_attrib_lock_flags ();
   error += test_dxf_solid_elevation ();
   error += test_preR13_dxf_blocks_to_r2000 ();
   error += test_lwpolyline_to_preR13 ();
   error += test_lwpolyline_to_preR13_dxf ();
+  error += test_write_solid_trace_elevation ();
   error += test_dxf_write_file ();
   error += test_incomplete_block_header ();
+  error += test_add_polyline_dxf_sequence ();
 #  ifndef DISABLE_JSON
   error += test_json_write_file ();
 #  endif

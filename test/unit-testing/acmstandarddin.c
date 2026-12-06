@@ -1,11 +1,10 @@
-// DEBUGGING
+// unstable
 #define DWG_TYPE DWG_TYPE_ACMSTANDARDDIN
 #include "tests_common.c"
 
 void
 api_process (dwg_object *obj)
 {
-#ifdef DEBUG_CLASSES
   Dwg_Object_ACMSTANDARDDIN *_obj = dwg_object_to_ACMSTANDARDDIN (obj);
   Dwg_AcmStandardDINImpl *aec = &_obj->am;
 
@@ -15,12 +14,11 @@ api_process (dwg_object *obj)
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, text_height, BD);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, is_metric, B);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, ref_count, BL);
-  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, unknown_d0, BL);
+  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, arrow_type, BL);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, num_elements, BS);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, projection_type, BL);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, list_insert_point, BL);
   CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, dim_style_mode, BL);
-  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, unknown_108, BS);
-  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, unknown_118, BS);
-#endif
+  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, symbol_lw, BS);
+  CHK_SUBCLASS_TYPE (aec->base, AcmStandardImpl, leader_lw, BS);
 }

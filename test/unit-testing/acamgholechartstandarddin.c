@@ -1,11 +1,10 @@
-// DEBUGGING
+// unstable
 #define DWG_TYPE DWG_TYPE_ACAMGHOLECHARTSTANDARDDIN
 #include "tests_common.c"
 
 void
 api_process (dwg_object *obj)
 {
-#ifdef DEBUG_CLASSES
   Dwg_Object_ACAMGHOLECHARTSTANDARDDIN *_obj
       = dwg_object_to_ACAMGHOLECHARTSTANDARDDIN (obj);
   Dwg_AcAmgHoleChartStdDINImpl *aec = &_obj->am;
@@ -25,7 +24,7 @@ api_process (dwg_object *obj)
   CHK_SUBCLASS_TYPE (aec->base.base, AcmSymbolStdImpl,
                      leader_color_by_standard, B);
   CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, holechart_version, BS);
-  CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, unknown_9a, RC);
+  CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, coord_system_type, RC);
   CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, num_strings, BL);
   CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, num_column_data, BL);
   CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, num_column_layouts_370,
@@ -36,5 +35,4 @@ api_process (dwg_object *obj)
                      BL);
   CHK_SUBCLASS_TYPE (aec->base, AcAmgHoleChartStdImpl, num_query_items_388,
                      BL);
-#endif
 }

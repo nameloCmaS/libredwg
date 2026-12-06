@@ -291,7 +291,7 @@ DWG_AEC_CLASS (AECImpEnt)
       if ((_obj->flags & 1) == 0)
         {
           FIELD_B (unknown_3a, 0);
-          AEC_ECS (unknown_40);
+          AEC_ECS (scaling_extents);
         }
       if (_obj->version >= 50)
         {
@@ -299,7 +299,7 @@ DWG_AEC_CLASS (AECImpEnt)
         }
       if ((_obj->flags & 2) != 0)
         {
-          AEC_SUB (unknown_58, AECGeometryVersionContainer);
+          AEC_SUB (geometry_version_container, AECGeometryVersionContainer);
         }
     }
 DWG_AEC_CLASS_END
@@ -1240,7 +1240,7 @@ DWG_AEC_CLASS (AECDbDispPropsDoor)
   SUBCLASS (AecDbDispPropsDoor)
   AEC_VERSION (AECDbDispPropsDoor, 1);
   AEC_SUB (unknown_98, AECImpArray);
-  FIELD_RC (unknown_d8, 71);
+  FIELD_RC (flags, 71);
   if (_obj->version >= 60)
     {
       FIELD_BD (open_percent, 72);
@@ -1251,8 +1251,8 @@ DWG_AEC_CLASS (AECDbDispPropsDoor)
     }
   if (_obj->version >= 40)
     {
-      AEC_SUB (unknown_e8, AECImpArray);
-      if ((_obj->unknown_d8 & 16) == 0)
+      AEC_SUB (muntins_blocks, AECImpArray);
+      if ((_obj->flags & 16) == 0)
         {
           AEC_SUB (unknown_128, AECImpArray);
           AEC_SUB (unknown_168, AECImpArray);
@@ -1323,7 +1323,7 @@ DWG_AEC_CLASS (AECDbDispPropsDoorThresholdPlan)
   FIELD_BD (other_depth, 43);
   AEC_SUB (array_78, AECImpArray);
   AEC_SUB (array_b8, AECImpArray);
-  FIELD_RC (unknown_f8, 0);
+  FIELD_RC (is_container_cut_plane_used, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECDbDispPropsDoorThresholdSymbolPlan)
@@ -1449,7 +1449,7 @@ DWG_AEC_CLASS (AECDbDispPropsMaterial)
   AEC_VERSION (AECDbDispPropsMaterial, 1);
   AEC_SUB (array_48, AECImpArray);
   AEC_SUB (array_88, AECImpArray);
-  FIELD_BL (unknown_c8, 0);
+  FIELD_BL (shp_flags, 0);
   FIELD_HANDLE (render_material, 5, 0);
   FIELD_HANDLE (cut_surface_material, 5, 0);
   FIELD_HANDLE (sectioned_body_material, 5, 0);
@@ -1462,8 +1462,8 @@ DWG_AEC_CLASS (AECDbDispPropsOpening)
   AEC_SUB (array_98, AECImpArray);
   if (_obj->version >= 40)
     {
-      FIELD_RC (unknown_d8, 0);
-      if ((_obj->unknown_d8 & 1) == 0)
+      FIELD_RC (plan_components_status, 0);
+      if ((_obj->plan_components_status & 1) == 0)
         {
           AEC_SUB (array_e0, AECImpArray);
           FIELD_RC (fill_type, 0);
@@ -1896,7 +1896,7 @@ DWG_AEC_CLASS (AECDbDispPropsWindowSillPlan)
   FIELD_BD (sill_b_depth, 43);
   AEC_SUB (array_78, AECImpArray);
   AEC_SUB (array_b8, AECImpArray);
-  FIELD_RC (unknown_f8, 0);
+  FIELD_RC (is_container_cut_plane_used, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECDbDispPropsZone)
@@ -3441,7 +3441,7 @@ DWG_AEC_CLASS (AECDbStairWinderStyle)
   FIELD_BS (tread_in_turn, 71);
   if (_obj->version >= 50)
     {
-      FIELD_2RD (unknown_58, 0);
+      FIELD_2RD (initial_turn_point_offset, 0);
     }
 DWG_AEC_CLASS_END
 
@@ -4913,8 +4913,8 @@ DWG_AEC_CLASS (AECGridAssemblyCell)
     {
       FIELD_BS (infill_index, 72);
     }
-  FIELD_BL (num_unknown_a8, 0);
-  FIELD_VECTOR (unknown_a8, BS, num_unknown_a8, 73);
+  FIELD_BL (num_cell_path, 0);
+  FIELD_VECTOR (cell_path, BS, num_cell_path, 73);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AEC_OdGeCurve2d)
@@ -4978,7 +4978,7 @@ DWG_AEC_CLASS (AECImp2dSection)
         }
       if (_obj->version >= 50)
         {
-          AEC_OBJ (unknown_190);
+          AEC_OBJ (saved_traits_comp_array);
         }
     }
   else
@@ -5527,12 +5527,12 @@ DWG_AEC_CLASS (AECImpClipVol)
   AEC_BASE (AECImpLayoutTool);
   SUBCLASS (AecImpClipVol)
   AEC_VERSION (AECImpClipVol, 1);
-  FIELD_BL (num_unknown_f0, 0);
-  AEC_2RD_VECTOR (unknown_f0, num_unknown_f0, 10);
-  FIELD_BL (num_unknown_108, 0);
-  HANDLE_VECTOR (unknown_108, num_unknown_108, 4, 331);
-  FIELD_BL (num_unknown_120, 0);
-  FIELD_VECTOR (unknown_120, BD, num_unknown_120, 45);
+  FIELD_BL (num_vertices, 0);
+  AEC_2RD_VECTOR (vertices, num_vertices, 10);
+  FIELD_BL (num_entities, 0);
+  HANDLE_VECTOR (entities, num_entities, 4, 331);
+  FIELD_BL (num_subdivisions, 0);
+  FIELD_VECTOR (subdivisions, BD, num_subdivisions, 45);
   FIELD_BD (start_angle, 50);
   FIELD_BD (end_angle, 51);
   FIELD_BD (start_height, 40);
@@ -5580,11 +5580,11 @@ DWG_AEC_CLASS (AECImpGridAssembly)
     }
   if ((_obj->flags & 16) != 0)
     {
-      FIELD_BD (unknown_2d8, 40);
+      FIELD_BD (start_miter_angle, 40);
     }
   if ((_obj->flags & 32) != 0)
     {
-      FIELD_BD (unknown_2e0, 41);
+      FIELD_BD (end_miter_angle, 41);
     }
   if ((_obj->flags & 4) != 0)
     {
@@ -5593,7 +5593,7 @@ DWG_AEC_CLASS (AECImpGridAssembly)
       FIELD_BD (unknown_2f8, 44);
       FIELD_BD (unknown_300, 45);
     }
-  AEC_OBJ (unknown_320);
+  AEC_OBJ (custom_profile);
   if ((_obj->flags & 2) != 0)
     {
       AEC_OBJ (unknown_328);
@@ -5749,16 +5749,16 @@ DWG_AEC_CLASS (AECImpDispRepSet)
   AEC_BASE (AECImpDictRecord);
   SUBCLASS (AecImpDispRepSet)
   AEC_VERSION (AECImpDispRepSet, 1);
-  FIELD_BL (num_unknown_58, 0);
-  HANDLE_VECTOR (unknown_58, num_unknown_58, 5, 340);
+  FIELD_BL (num_disp_reps, 0);
+  HANDLE_VECTOR (disp_reps, num_disp_reps, 5, 340);
   if (_obj->version >= 2)
     {
       FIELD_RC (unknown_70, 280);
     }
   if (_obj->version >= 41)
     {
-      FIELD_BL (num_unknown_78, 0);
-      HANDLE_VECTOR (unknown_78, num_unknown_78, 5, 0);
+      FIELD_BL (num_live_sections, 0);
+      HANDLE_VECTOR (live_sections, num_live_sections, 5, 0);
       if (_obj->version >= 50)
         {
           AEC_TOBJ (unknown_90, AECClassificationArray);
@@ -6033,7 +6033,7 @@ DWG_AEC_CLASS (AECImpMassElemExtrusion)
   FIELD_BD (height, 41);
   if (_obj->version >= 40 && AEC_ISNULL (_obj->profile))
     {
-      AEC_OBJ (unknown_140);
+      AEC_OBJ (embedded_profile);
     }
 DWG_AEC_CLASS_END
 
@@ -6105,11 +6105,11 @@ DWG_AEC_CLASS (AECImpMassGroup)
   AEC_BASE (AECImpBody);
   SUBCLASS (AecImpMassGroup)
   AEC_VERSION (AECImpMassGroup, 1);
-  FIELD_BL (num_unknown_100, 0);
-  AEC_REPEAT (_obj->num_unknown_100, unknown_100s, Dwg_AECImpMassGroup_unknown_100s, i1)
-      FIELD_BS (unknown_100s[i1].unknown_100, 70);
-      FIELD_HANDLE (unknown_100s[i1].unknown_118, 5, 340);
-  AEC_END_REPEAT (unknown_100s)
+  FIELD_BL (num_bodies, 0);
+  AEC_REPEAT (_obj->num_bodies, bodies, Dwg_AECImpMassGroup_bodies, i1)
+      FIELD_BS (bodies[i1].unknown_100, 70);
+      FIELD_HANDLE (bodies[i1].unknown_118, 5, 340);
+  AEC_END_REPEAT (bodies)
   if (_obj->version >= 60)
     {
       FIELD_B (unknown_138, 0);
@@ -6686,8 +6686,8 @@ DWG_AEC_CLASS (AECImpSlice)
   AEC_BASE (AECImpLayoutTool);
   SUBCLASS (AecImpSlice)
   AEC_VERSION (AECImpSlice, 1);
-  FIELD_BL (num_unknown_100, 0);
-  HANDLE_VECTOR (unknown_100, num_unknown_100, 4, 330);
+  FIELD_BL (num_entities, 0);
+  HANDLE_VECTOR (entities, num_entities, 4, 330);
   FIELD_BD (width, 40);
   FIELD_BD (height, 41);
 DWG_AEC_CLASS_END
@@ -7472,7 +7472,7 @@ DWG_AEC_CLASS (AECInterferenceEntityProfileData)
   AEC_BASE (AECDbObjectIdNotificationData);
   SUBCLASS (AecInterferenceEntityProfileData)
   AEC_VERSION (AECInterferenceEntityProfileData, 1);
-  FIELD_RC (unknown_110, 0);
+  FIELD_RC (save_profile_flags, 0);
   AEC_SUB (ge_profile_78, AECGeProfile);
 DWG_AEC_CLASS_END
 
@@ -7684,8 +7684,8 @@ DWG_AEC_CLASS (AECOverrideHatchAlignment)
   FIELD_HANDLE (material, 5, 0);
   FIELD_BS (unknown_50, 0);
   FIELD_BS (is_apply_by_orientation, 0);
-  FIELD_BD (unknown_58, 0);
-  FIELD_BD (unknown_60, 0);
+  FIELD_BD (offset_x, 0);
+  FIELD_BD (offset_y, 0);
   FIELD_BD (rotation, 0);
   FIELD_3BD (plane_origin, 0);
   FIELD_3BD (plane_normal, 0);
@@ -8209,7 +8209,7 @@ DWG_AEC_CLASS (AECSMemberComponent)
   FIELD_T (t1, 1);
   FIELD_BD (bd41, 41);
   FIELD_BD (bd42, 42);
-  FIELD_HANDLE (unknown_20_50, 5, 0);
+  FIELD_HANDLE (material, 5, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECSMemberInterference)
@@ -8418,18 +8418,18 @@ DWG_AEC_CLASS (AECSectionSegment)
   FIELD_BS (component_index, 70);
   if (_obj->version >= 40)
     {
-      FIELD_2RD (unknown_20_30, 0);
-      FIELD_2RD (unknown_20_40, 0);
+      FIELD_2RD (start_vertex, 0);
+      FIELD_2RD (end_vertex, 0);
     }
   else
     {
       FIELD_BL (unknown_20_24, 90);
       FIELD_BL (unknown_20_28, 91);
     }
-  FIELD_BS (unknown_20_22, 71);
+  FIELD_BS (linework_type, 71);
   if (_obj->version >= 50)
     {
-      FIELD_BL (unknown_20_50, 0);
+      FIELD_BL (maintained_disp_comp_ent_id, 0);
     }
 DWG_AEC_CLASS_END
 
@@ -8693,19 +8693,19 @@ DWG_AEC_CLASS (AECStairFlightSpan)
   AEC_BASE (AECImpObj);
   SUBCLASS (AecStairFlightSpan)
   AEC_VERSION (AECStairFlightSpan, 1);
-  FIELD_BD (unknown_20_20, 0);
-  FIELD_BS (unknown_20_28, 0);
-  FIELD_BS (unknown_20_2a, 0);
+  FIELD_BD (length, 0);
+  FIELD_BS (start_component, 0);
+  FIELD_BS (end_component, 0);
   FIELD_BL (num_vec_20_30, 0);
   FIELD_VECTOR (vec_20_30, BS, num_vec_20_30, 0);
-  FIELD_BS (unknown_20_48, 0);
-  FIELD_BS (unknown_20_4a, 0);
-  FIELD_BS (unknown_20_4c, 0);
+  FIELD_BS (flags, 0);
+  FIELD_BS (max_riser_count, 0);
+  FIELD_BS (min_riser_count, 0);
   FIELD_BS (unknown_20_4e, 0);
-  FIELD_BD (unknown_20_50, 0);
-  FIELD_BD (unknown_20_58, 0);
-  FIELD_BS (unknown_20_60, 0);
-  FIELD_BD (unknown_20_68, 0);
+  FIELD_BD (landing_extension, 0);
+  FIELD_BD (tread, 0);
+  FIELD_BS (riser_count, 0);
+  FIELD_BD (start_extension, 0);
 DWG_AEC_CLASS_END
 
 DWG_AEC_CLASS (AECStairInterference)
@@ -8773,8 +8773,8 @@ DWG_AEC_CLASS (AECStorageFace)
   AEC_BASE (AECGraphicsStorage);
   SUBCLASS (AecStorageFace)
   AEC_VERSION (AECStorageFace, 1);
-  FIELD_BL (num_unknown_40, 0);
-  AEC_3BD_VECTOR (unknown_40, num_unknown_40, 0);
+  FIELD_BL (num_vertices, 0);
+  AEC_3BD_VECTOR (vertices, num_vertices, 0);
   FIELD_BL (unknown_48, 92);
 DWG_AEC_CLASS_END
 
@@ -8808,16 +8808,16 @@ DWG_AEC_CLASS (AECStorageShell)
   AEC_BASE (AECGraphicsStorage);
   SUBCLASS (AecStorageShell)
   AEC_VERSION (AECStorageShell, 1);
-  FIELD_BL (num_unknown_20_80, 92);
+  FIELD_BL (num_vertices, 92);
   FIELD_BL (num_unknown_20_98, 94);
-  AEC_REPEAT (_obj->num_unknown_20_80, unknown_20_80s, Dwg_AECStorageShell_unknown_20_80s, i1)
-      FIELD_3BD (unknown_20_80s[i1].unknown_20_80, 10);
-  AEC_END_REPEAT (unknown_20_80s)
+  AEC_REPEAT (_obj->num_vertices, vertices, Dwg_AECStorageShell_vertices, i1)
+      FIELD_3BD (vertices[i1].unknown_20_80, 10);
+  AEC_END_REPEAT (vertices)
   AEC_REPEAT (_obj->num_unknown_20_98, unknown_20_98s, Dwg_AECStorageShell_unknown_20_98s, i1)
       FIELD_BL (unknown_20_98s[i1].unknown_20_98, 95);
   AEC_END_REPEAT (unknown_20_98s)
-  FIELD_BL (unknown_20_b0, 93);
-  if ((_obj->unknown_20_b0 & 522) != 0)
+  FIELD_BL (edge_flags, 93);
+  if ((_obj->edge_flags & 522) != 0)
     {
       AEC_UNSUPPORTED (AECStorageShell, "edge visibility (RC), edge tags (BL), face tags (BL): counts are not in the stream");
     }
@@ -8876,7 +8876,7 @@ DWG_AEC_CLASS (AECWallCompOverride)
   FIELD_B (unknown_6a, 0);
   FIELD_B (unknown_6b, 0);
   FIELD_BL (unknown_6c, 0);
-  FIELD_2RD (unknown_70, 0);
+  FIELD_2RD (ref_point, 0);
   AEC_OBJ (obj_80);
   AEC_OBJ (obj_88);
   AEC_OBJ (obj_90);
@@ -8890,7 +8890,7 @@ DWG_AEC_CLASS (AECWallCustomGeometry)
   AEC_BASE (AECImpObj);
   SUBCLASS (AecWallCustomGeometry)
   AEC_VERSION (AECWallCustomGeometry, 40);
-  FIELD_BS (unknown_20_20, 0);
+  FIELD_BS (component_index, 0);
   FIELD_BS (bs71, 71);
 DWG_AEC_CLASS_END
 
@@ -8906,7 +8906,7 @@ DWG_AEC_CLASS (AECWallCustomGeometrySweep)
   SUBCLASS (AecWallCustomGeometrySweep)
   AEC_VERSION (AECWallCustomGeometrySweep, 1);
   FIELD_HANDLE (profile, 5, 0);
-  FIELD_BS (unknown_48, 0);
+  FIELD_BS (use_profile_dimensions, 0);
   FIELD_BD (start_miter, 0);
   FIELD_BD (end_miter, 0);
   FIELD_BD (offset_within, 0);
@@ -8965,7 +8965,7 @@ DWG_AEC_CLASS (AECWallModifier)
   AEC_BASE (AECImpObj);
   SUBCLASS (AecWallModifier)
   AEC_VERSION (AECWallModifier, 40);
-  FIELD_BS (unknown_20_28, 0);
+  FIELD_BS (component_index, 0);
   FIELD_HANDLE (h341, 5, 341);
   FIELD_BD (bd40, 40);
   FIELD_BD (bd41, 41);

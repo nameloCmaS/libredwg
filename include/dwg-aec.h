@@ -25,7 +25,7 @@
 /* AEC: Architecture (ADT, ACA), with the ODA Architecture names.
    Every AecDb object or entity owns an implementation object (AecImp...)
    with the data, and every class level has its own version.
-   Generated from the BricsCAD v26 Aec*.tx modules. */
+   Generated from the Aec*.tx modules. */
 
 typedef enum DWG_AEC_TYPE
 {
@@ -1213,9 +1213,9 @@ typedef struct _dwg_AECImpEnt
   BITCODE_BS unknown_38;
   BITCODE_RC flags;
   BITCODE_B unknown_3a;
-  Dwg_AEC_ECS unknown_40;
+  Dwg_AEC_ECS scaling_extents;
   Dwg_AEC_ImpObj unknown_48; /* AECClassificationArray */
-  Dwg_AECGeometryVersionContainer unknown_58;
+  Dwg_AECGeometryVersionContainer geometry_version_container;
 } Dwg_AECImpEnt;
 
 /* AecImpGeo (AecBase.tx) */
@@ -2210,10 +2210,10 @@ typedef struct _dwg_AECDbDispPropsDoor
   Dwg_AECDbDispPropsOpeningBase base;
   BITCODE_BS version;
   Dwg_AECImpArray unknown_98;
-  BITCODE_RC unknown_d8;
+  BITCODE_RC flags;
   BITCODE_BD open_percent;
   BITCODE_RC open_percent_rc;
-  Dwg_AECImpArray unknown_e8;
+  Dwg_AECImpArray muntins_blocks;
   Dwg_AECImpArray unknown_128;
   Dwg_AECImpArray unknown_168;
   BITCODE_BD arrow_head_size;
@@ -2276,7 +2276,7 @@ typedef struct _dwg_AECDbDispPropsDoorThresholdPlan
   BITCODE_BD other_depth;
   Dwg_AECImpArray array_78;
   Dwg_AECImpArray array_b8;
-  BITCODE_RC unknown_f8;
+  BITCODE_RC is_container_cut_plane_used;
 } Dwg_AECDbDispPropsDoorThresholdPlan;
 
 /* AecDbDispPropsDoorThresholdSymbolPlan, AEC_DISP_PROPS_DOOR_THRESHOLD_SYMBOL_PLAN (AecArchBase.tx) */
@@ -2417,7 +2417,7 @@ typedef struct _dwg_AECDbDispPropsMaterial
   BITCODE_BS version;
   Dwg_AECImpArray array_48;
   Dwg_AECImpArray array_88;
-  BITCODE_BL unknown_c8;
+  BITCODE_BL shp_flags;
   BITCODE_H render_material;
   BITCODE_H cut_surface_material;
   BITCODE_H sectioned_body_material;
@@ -2429,7 +2429,7 @@ typedef struct _dwg_AECDbDispPropsOpening
   Dwg_AECDbDispPropsOpeningBase base;
   BITCODE_BS version;
   Dwg_AECImpArray array_98;
-  BITCODE_RC unknown_d8;
+  BITCODE_RC plan_components_status;
   Dwg_AECImpArray array_e0;
   BITCODE_RC fill_type;
 } Dwg_AECDbDispPropsOpening;
@@ -2860,7 +2860,7 @@ typedef struct _dwg_AECDbDispPropsWindowSillPlan
   BITCODE_BD sill_b_depth;
   Dwg_AECImpArray array_78;
   Dwg_AECImpArray array_b8;
-  BITCODE_RC unknown_f8;
+  BITCODE_RC is_container_cut_plane_used;
 } Dwg_AECDbDispPropsWindowSillPlan;
 
 /* AecDbDispPropsZone, AEC_DISP_PROPS_ZONE (AecArchBase.tx) */
@@ -4697,7 +4697,7 @@ typedef struct _dwg_AECDbStairWinderStyle
   BITCODE_BS flags;
   BITCODE_H type;
   BITCODE_BS tread_in_turn;
-  BITCODE_2RD unknown_58;
+  BITCODE_2RD initial_turn_point_offset;
 } Dwg_AECDbStairWinderStyle;
 
 /* AecDbStairWinderType, AEC_STAIR_WINDER_TYPE (AecArchBase.tx) */
@@ -6039,8 +6039,8 @@ typedef struct _dwg_AECGridAssemblyCell
   BITCODE_BD max_x;
   BITCODE_BD max_y;
   BITCODE_BS infill_index;
-  BITCODE_BL num_unknown_a8;
-  BITCODE_BS *unknown_a8;
+  BITCODE_BL num_cell_path;
+  BITCODE_BS *cell_path;
 } Dwg_AECGridAssemblyCell;
 
 /* AEC_OdGeCurve2d (AecBase.tx) */
@@ -6086,7 +6086,7 @@ typedef struct _dwg_AECImp2dSection
   Dwg_AEC_ImpObj unknown_188; /* AEC2dSectionSegmentGroup */
   Dwg_AECImpArray boundaries;
   BITCODE_T unknown_198;
-  Dwg_AEC_ImpObj unknown_190;
+  Dwg_AEC_ImpObj saved_traits_comp_array;
   Dwg_AECImpArray r18_segments;
   Dwg_AECImpArray r18_boundaries;
 } Dwg_AECImp2dSection;
@@ -6585,12 +6585,12 @@ typedef struct _dwg_AECImpClipVol
 {
   Dwg_AECImpLayoutTool base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_f0;
-  BITCODE_2RD *unknown_f0;
-  BITCODE_BL num_unknown_108;
-  BITCODE_H *unknown_108;
-  BITCODE_BL num_unknown_120;
-  BITCODE_BD *unknown_120;
+  BITCODE_BL num_vertices;
+  BITCODE_2RD *vertices;
+  BITCODE_BL num_entities;
+  BITCODE_H *entities;
+  BITCODE_BL num_subdivisions;
+  BITCODE_BD *subdivisions;
   BITCODE_BD start_angle;
   BITCODE_BD end_angle;
   BITCODE_BD start_height;
@@ -6632,13 +6632,13 @@ typedef struct _dwg_AECImpGridAssembly
   BITCODE_BS next_edge_assignment_index;
   Dwg_AEC_ImpObj unknown_310;
   Dwg_AEC_ImpObj unknown_318;
-  BITCODE_BD unknown_2d8;
-  BITCODE_BD unknown_2e0;
+  BITCODE_BD start_miter_angle;
+  BITCODE_BD end_miter_angle;
   BITCODE_BD unknown_2e8;
   BITCODE_BD unknown_2f0;
   BITCODE_BD unknown_2f8;
   BITCODE_BD unknown_300;
-  Dwg_AEC_ImpObj unknown_320;
+  Dwg_AEC_ImpObj custom_profile;
   Dwg_AEC_ImpObj unknown_328;
   Dwg_AECImpArray division_overrides;
 } Dwg_AECImpGridAssembly;
@@ -6786,11 +6786,11 @@ typedef struct _dwg_AECImpDispRepSet
 {
   Dwg_AECImpDictRecord base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_58;
-  BITCODE_H *unknown_58;
+  BITCODE_BL num_disp_reps;
+  BITCODE_H *disp_reps;
   BITCODE_RC unknown_70;
-  BITCODE_BL num_unknown_78;
-  BITCODE_H *unknown_78;
+  BITCODE_BL num_live_sections;
+  BITCODE_H *live_sections;
   Dwg_AEC_ImpObj unknown_90; /* AECClassificationArray */
   BITCODE_BL num_classification_defs;
   BITCODE_H *classification_defs;
@@ -7072,7 +7072,7 @@ typedef struct _dwg_AECImpMassElemExtrusion
   BITCODE_BD width;
   BITCODE_BD depth;
   BITCODE_BD height;
-  Dwg_AEC_ImpObj unknown_140;
+  Dwg_AEC_ImpObj embedded_profile;
 } Dwg_AECImpMassElemExtrusion;
 
 /* AecImpMassElemGable, imp class 79 (AecBase.tx) */
@@ -7143,19 +7143,19 @@ typedef struct _dwg_AECImpMassElemStyle
   BITCODE_H material;
 } Dwg_AECImpMassElemStyle;
 
-typedef struct _dwg_AECImpMassGroup_unknown_100s
+typedef struct _dwg_AECImpMassGroup_bodies
 {
   BITCODE_BS unknown_100;
   BITCODE_H unknown_118;
-} Dwg_AECImpMassGroup_unknown_100s;
+} Dwg_AECImpMassGroup_bodies;
 
 /* AecImpMassGroup, imp class 85 (AecBase.tx) */
 typedef struct _dwg_AECImpMassGroup
 {
   Dwg_AECImpBody base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_100;
-  Dwg_AECImpMassGroup_unknown_100s *unknown_100s;
+  BITCODE_BL num_bodies;
+  Dwg_AECImpMassGroup_bodies *bodies;
   BITCODE_B unknown_138;
   BITCODE_H material;
 } Dwg_AECImpMassGroup;
@@ -7665,8 +7665,8 @@ typedef struct _dwg_AECImpSlice
 {
   Dwg_AECImpLayoutTool base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_100;
-  BITCODE_H *unknown_100;
+  BITCODE_BL num_entities;
+  BITCODE_H *entities;
   BITCODE_BD width;
   BITCODE_BD height;
 } Dwg_AECImpSlice;
@@ -8334,7 +8334,7 @@ typedef struct _dwg_AECInterferenceEntityProfileData
 {
   Dwg_AECDbObjectIdNotificationData base;
   BITCODE_BS version;
-  BITCODE_RC unknown_110;
+  BITCODE_RC save_profile_flags;
   Dwg_AECGeProfile ge_profile_78;
 } Dwg_AECInterferenceEntityProfileData;
 
@@ -8547,8 +8547,8 @@ typedef struct _dwg_AECOverrideHatchAlignment
   BITCODE_H material;
   BITCODE_BS unknown_50;
   BITCODE_BS is_apply_by_orientation;
-  BITCODE_BD unknown_58;
-  BITCODE_BD unknown_60;
+  BITCODE_BD offset_x;
+  BITCODE_BD offset_y;
   BITCODE_BD rotation;
   BITCODE_3BD plane_origin;
   BITCODE_3BD plane_normal;
@@ -9033,7 +9033,7 @@ typedef struct _dwg_AECSMemberComponent
   BITCODE_T t1;
   BITCODE_BD bd41;
   BITCODE_BD bd42;
-  BITCODE_H unknown_20_50;
+  BITCODE_H material;
 } Dwg_AECSMemberComponent;
 
 /* AecsMemberInterference, imp class 20028 (AecStructureBase.tx) */
@@ -9204,12 +9204,12 @@ typedef struct _dwg_AECSectionSegment
   Dwg_AECImpObj base;
   BITCODE_BS version;
   BITCODE_BS component_index;
-  BITCODE_2RD unknown_20_30;
-  BITCODE_2RD unknown_20_40;
+  BITCODE_2RD start_vertex;
+  BITCODE_2RD end_vertex;
   BITCODE_BL unknown_20_24;
   BITCODE_BL unknown_20_28;
-  BITCODE_BS unknown_20_22;
-  BITCODE_BL unknown_20_50;
+  BITCODE_BS linework_type;
+  BITCODE_BL maintained_disp_comp_ent_id;
 } Dwg_AECSectionSegment;
 
 /* AecSectionVertex, imp class 123 (AecBase.tx) */
@@ -9482,19 +9482,19 @@ typedef struct _dwg_AECStairFlightSpan
 {
   Dwg_AECImpObj base;
   BITCODE_BS version;
-  BITCODE_BD unknown_20_20;
-  BITCODE_BS unknown_20_28;
-  BITCODE_BS unknown_20_2a;
+  BITCODE_BD length;
+  BITCODE_BS start_component;
+  BITCODE_BS end_component;
   BITCODE_BL num_vec_20_30;
   BITCODE_BS *vec_20_30;
-  BITCODE_BS unknown_20_48;
-  BITCODE_BS unknown_20_4a;
-  BITCODE_BS unknown_20_4c;
+  BITCODE_BS flags;
+  BITCODE_BS max_riser_count;
+  BITCODE_BS min_riser_count;
   BITCODE_BS unknown_20_4e;
-  BITCODE_BD unknown_20_50;
-  BITCODE_BD unknown_20_58;
-  BITCODE_BS unknown_20_60;
-  BITCODE_BD unknown_20_68;
+  BITCODE_BD landing_extension;
+  BITCODE_BD tread;
+  BITCODE_BS riser_count;
+  BITCODE_BD start_extension;
 } Dwg_AECStairFlightSpan;
 
 /* AecStairInterference, imp class 2502 (AecArchBase.tx) */
@@ -9567,8 +9567,8 @@ typedef struct _dwg_AECStorageFace
 {
   Dwg_AECGraphicsStorage base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_40;
-  BITCODE_3BD *unknown_40;
+  BITCODE_BL num_vertices;
+  BITCODE_3BD *vertices;
   BITCODE_BL unknown_48;
 } Dwg_AECStorageFace;
 
@@ -9601,10 +9601,10 @@ typedef struct _dwg_AECStoragePoint
   BITCODE_3BD unknown_40;
 } Dwg_AECStoragePoint;
 
-typedef struct _dwg_AECStorageShell_unknown_20_80s
+typedef struct _dwg_AECStorageShell_vertices
 {
   BITCODE_3BD unknown_20_80;
-} Dwg_AECStorageShell_unknown_20_80s;
+} Dwg_AECStorageShell_vertices;
 
 typedef struct _dwg_AECStorageShell_unknown_20_98s
 {
@@ -9616,11 +9616,11 @@ typedef struct _dwg_AECStorageShell
 {
   Dwg_AECGraphicsStorage base;
   BITCODE_BS version;
-  BITCODE_BL num_unknown_20_80;
+  BITCODE_BL num_vertices;
   BITCODE_BL num_unknown_20_98;
-  Dwg_AECStorageShell_unknown_20_80s *unknown_20_80s;
+  Dwg_AECStorageShell_vertices *vertices;
   Dwg_AECStorageShell_unknown_20_98s *unknown_20_98s;
-  BITCODE_BL unknown_20_b0;
+  BITCODE_BL edge_flags;
 } Dwg_AECStorageShell;
 
 /* AECSubObj (AecBase.tx) */
@@ -9683,7 +9683,7 @@ typedef struct _dwg_AECWallCompOverride
   BITCODE_B unknown_6a;
   BITCODE_B unknown_6b;
   BITCODE_BL unknown_6c;
-  BITCODE_2RD unknown_70;
+  BITCODE_2RD ref_point;
   Dwg_AEC_ImpObj obj_80;
   Dwg_AEC_ImpObj obj_88;
   Dwg_AEC_ImpObj obj_90;
@@ -9698,7 +9698,7 @@ typedef struct _dwg_AECWallCustomGeometry
 {
   Dwg_AECImpObj base;
   BITCODE_BS version;
-  BITCODE_BS unknown_20_20;
+  BITCODE_BS component_index;
   BITCODE_BS bs71;
 } Dwg_AECWallCustomGeometry;
 
@@ -9716,7 +9716,7 @@ typedef struct _dwg_AECWallCustomGeometrySweep
   Dwg_AECWallCustomGeometry base;
   BITCODE_BS version;
   BITCODE_H profile;
-  BITCODE_BS unknown_48;
+  BITCODE_BS use_profile_dimensions;
   BITCODE_BD start_miter;
   BITCODE_BD end_miter;
   BITCODE_BD offset_within;
@@ -9775,7 +9775,7 @@ typedef struct _dwg_AECWallModifier
 {
   Dwg_AECImpObj base;
   BITCODE_BS version;
-  BITCODE_BS unknown_20_28;
+  BITCODE_BS component_index;
   BITCODE_H h341;
   BITCODE_BD bd40;
   BITCODE_BD bd41;

@@ -2038,8 +2038,12 @@ encode_template (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
   dwg->header.section[sec_id].number = 4;
   dwg->header.section[sec_id].address = dat->byte;
   dwg->header.section[sec_id].size = 4; // always empty description
-  // Template description
-  bit_write_T16 (dat, _obj->description);
+  // Template description. Before r2007 AutoCAD writes an empty one as RS 0,
+  // unlike the empty r2004 SummaryInfo texts (RS 1 and the zero).
+  if (dat->version < R_2007 && bit_empty_T (_obj->description))
+    bit_write_RS (dat, 0);
+  else
+    bit_write_T16 (dat, _obj->description);
   if (DWG_LOGLEVEL >= DWG_LOGLEVEL_TRACE)
     {
       char *u8 = bit_T_to_utf8 (_obj->description);
@@ -5563,6 +5567,7 @@ GCC46_DIAG_IGNORE (-Wredundant-decls)
 #include "aec.inc"
 #include "aecc.inc"
 #include "am.inc"
+#include "acid.inc"
 GCC46_DIAG_RESTORE
 
 static int
