@@ -12,7 +12,7 @@ All header variables.
 @vtable @code
 
 @item ACADMAINTVER
-RC,	DXF 90
+RC
 @item ANGBASE
 BD,	DXF 50
 @item ANGDIR
@@ -24990,8 +24990,16 @@ Dwg_ASSOCPARAMBASEDACTIONBODY
 BL,	DXF 90
 @item paramblock
 T,	DXF 1
+@item aap_version
+BL,	DXF 90
+@item num_array_items
+BL,	DXF 90
+@item item_classname
+T,	DXF 1
+@item array_items
+Dwg_ASSOCARRAYITEM*
 @item transmatrix
-BD*,	DXF 40
+BD*
 
 @end vtable
 @end indentedblock
@@ -25013,8 +25021,16 @@ Dwg_ASSOCPARAMBASEDACTIONBODY
 BL,	DXF 90
 @item paramblock
 T,	DXF 1
+@item aap_version
+BL,	DXF 90
+@item num_array_items
+BL,	DXF 90
+@item item_classname
+T,	DXF 1
+@item array_items
+Dwg_ASSOCARRAYITEM*
 @item transmatrix
-BD*,	DXF 40
+BD*
 @item status
 BS,	DXF 70
 @item num_items
@@ -27514,6 +27530,8 @@ Dwg_BLOCKACTION_connectionpts
 B,	DXF 280
 @item base_pt
 3BD,	DXF 1012
+@item scale_type
+RC
 
 @end vtable
 @end indentedblock
@@ -27842,17 +27860,17 @@ BS,	DXF 177
 @item endpt
 3BD
 @item x_label
-T,	DXF 305
-@item x_label_desc
 T,	DXF 306
-@item y_label
-T,	DXF 307
-@item y_label_desc
+@item x_label_desc
 T,	DXF 308
+@item y_label
+T,	DXF 305
+@item y_label_desc
+T,	DXF 307
 @item x_value
-BD,	DXF 142
-@item y_value
 BD,	DXF 141
+@item y_value
+BD,	DXF 140
 @item x_value_set
 Dwg_BLOCKPARAMVALUESET
 @item y_value_set
@@ -29891,7 +29909,7 @@ BD,	DXF 50
 @item enable_context
 B,	DXF 290
 @item context
-Dwg_Object_SCALE
+Dwg_Object_MTEXTOBJECTCONTEXTDATA
 
 @end vtable
 @end indentedblock
@@ -30293,9 +30311,9 @@ BL,	DXF 91
 @item version
 BL,	DXF 95
 @item maint_version
-BL
+BL,	DXF 97
 @item dwg_version
-BL
+BL,	DXF 71
 @item from_dxf
 B,	DXF 70
 @item data_numbits

@@ -7852,7 +7852,12 @@ typedef struct _dwg_ARRAYITEMLOCATOR
   Dwg_ASSOCPARAMBASEDACTIONBODY pab;           \
   BITCODE_BL aaab_version;                     \
   BITCODE_T paramblock; /* classname, i.e. AcDbAssocArrayPolarParameters */ \
-  BITCODE_BD *transmatrix
+  /* AcDbAssocArrayParameters, embedded */     \
+  BITCODE_BL aap_version;                      \
+  BITCODE_BL num_array_items;                  \
+  BITCODE_T item_classname; /* AcDbAssocArrayItem */ \
+  Dwg_ASSOCARRAYITEM *array_items;             \
+  BITCODE_BD *transmatrix /* after the items, not in DXF */
 
 typedef struct _dwg_object_ASSOCARRAYACTIONBODY
 {
@@ -8724,7 +8729,8 @@ typedef struct _dwg_object_MTEXTATTRIBUTEOBJECTCONTEXTDATA
   TEXTOBJECTCONTEXTDATA_fields;
   // MTEXTATTR
   BITCODE_B enable_context;
-  Dwg_Object_SCALE context;
+  // Embedded Object, if enable_context
+  Dwg_Object_MTEXTOBJECTCONTEXTDATA context; /*!< DXF 101 */
 } Dwg_Object_MTEXTATTRIBUTEOBJECTCONTEXTDATA;
 
 typedef struct _dwg_object_MLEADEROBJECTCONTEXTDATA
@@ -9573,6 +9579,7 @@ typedef struct _dwg_object_BLOCKSCALEACTION
 {
   struct _dwg_object_object *parent;
   BLOCKACTION_WITHBASEPT_fields(5);
+  BITCODE_RC scale_type; // 0 XY, 1 X, 2 Y
 } Dwg_Object_BLOCKSCALEACTION;
 
 typedef struct _dwg_BLOCKSTRETCHACTION_handles {
@@ -9624,12 +9631,12 @@ typedef struct _dwg_object_BLOCKXYPARAMETER
 {
   struct _dwg_object_object *parent;
   BLOCK2PTPARAMETER_fields;
-  BITCODE_T x_label;		// DXF 305
-  BITCODE_T x_label_desc;	// DXF 306
-  BITCODE_T y_label;		// DXF 307
-  BITCODE_T y_label_desc;	// DXF 308
-  BITCODE_BD x_value;		// DXF 141
-  BITCODE_BD y_value;		// DXF 142
+  BITCODE_T x_label;		// DXF 306
+  BITCODE_T x_label_desc;	// DXF 308
+  BITCODE_T y_label;		// DXF 305
+  BITCODE_T y_label_desc;	// DXF 307
+  BITCODE_BD x_value;		// DXF 141, horizontal label offset
+  BITCODE_BD y_value;		// DXF 140, vertical label offset
   Dwg_BLOCKPARAMVALUESET x_value_set;
   Dwg_BLOCKPARAMVALUESET y_value_set;
 } Dwg_Object_BLOCKXYPARAMETER;

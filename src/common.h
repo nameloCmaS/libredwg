@@ -469,12 +469,10 @@ EXPORT int my_strncasecmp (const char *a, const char *b, size_t n);
 #ifndef _WIN32
 #  define STRFTIME_DATE "%F %T"
 #  define STRFTIME_TIME "%T"
-#  define STRFTIME_DURATION "%e days and %T"
 #else
 /* windows/mingw misses those C99 formats */
 #  define STRFTIME_DATE "%Y-%m-%d %X"
 #  define STRFTIME_TIME "%X"
-#  define STRFTIME_DURATION "%d days and %X"
 #endif
 
 // Exporters are more common in the spec format, in_json and in_dxf are not
@@ -746,6 +744,33 @@ is_insert_polyline (const enum DWG_OBJECT_TYPE fixedtype)
          || fixedtype == DWG_TYPE_POLYLINE_3D
          || fixedtype == DWG_TYPE_POLYLINE_PFACE
          || fixedtype == DWG_TYPE_POLYLINE_MESH;
+}
+
+/* DXF $ACADMAINTVER: the product maintenance version, not the DWG header
+   byte, which is 0 in AutoCAD 2027 DWGs. AutoCAD reads newer fields only from
+   a high enough value: an r2018 MTEXT text frame (90 16) with 0 is rejected
+   ("Missing DXF group code: 90"). Keep a non-zero DWG value when writing the
+   same version, else use what AutoCAD LT 2027 writes for the target. */
+static inline BITCODE_RL
+dxf_acadmaintver (const Dwg_Version_Type version,
+                  const Dwg_Version_Type from_version,
+                  const BITCODE_RL maint_version)
+{
+  if (maint_version && version == from_version)
+    return maint_version;
+  if (version >= R_2018)
+    return 427;
+  if (version >= R_2013)
+    return 125;
+  if (version >= R_2010)
+    return 226;
+  if (version >= R_2007)
+    return 50;
+  if (version >= R_2004)
+    return 104;
+  if (version >= R_2000)
+    return 18;
+  return maint_version;
 }
 
 // <path-to>/dxf.ext => copy of "dxf", "ext"
