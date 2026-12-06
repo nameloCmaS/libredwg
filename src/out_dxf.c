@@ -6045,11 +6045,14 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   error = upgrade_REPEAT (dwg, dat, &repeat_blocks);
   if (error)
     return error;
-  // the pre-R13 output walks BLOCK_HEADER.entities, and has no LWPOLYLINE
-  if (dat->from_version >= R_13b1 && dat->version < R_13b1)
+  // the pre-R13 and the R2004+ output walk BLOCK_HEADER.entities, and
+  // pre-R13 has no LWPOLYLINE
+  if (dat->from_version >= R_13b1
+      && (dat->version < R_13b1
+          || (dat->version >= R_2004 && dat->from_version <= R_2000)))
     {
       error = fill_owned_entities (dwg);
-      if (error < DWG_ERR_CRITICAL)
+      if (error < DWG_ERR_CRITICAL && dat->version < R_13b1)
         error = downconvert_LWPOLYLINE (dwg);
       if (error >= DWG_ERR_CRITICAL)
         return error;
