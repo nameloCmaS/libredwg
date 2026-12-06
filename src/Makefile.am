@@ -85,6 +85,7 @@ libredwg_la_SOURCES = \
 	decode_r11.c \
 	decode_r2007.c \
 	downconvert.c \
+	upconvert.c \
 	reedsolomon.c \
 	print.c \
 	free.c \
