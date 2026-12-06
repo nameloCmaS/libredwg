@@ -117,6 +117,7 @@ static BITCODE_BL rcount1, rcount2;
 #define FIELD_DATAHANDLE(name, code, dxf) FIELD_HANDLE (name, code, dxf)
 #define FIELD_HANDLE_N(name, vcount, code, dxf) FIELD_HANDLE (name, code, dxf)
 #define FIELD_VECTOR_INL(nam, type, size, dxf)
+#define SUB_FIELD_VECTOR_INL(o, nam, type, size, dxf)
 #define VALUE_H(hdl, dxf)
 
 #define FIELD_B(name, dxf) FIELD (name, B)
@@ -252,6 +253,13 @@ static BITCODE_BL rcount1, rcount2;
   if (_obj->o.sizefield && _obj->o.nam)                                       \
     {                                                                         \
       for (vcount = 0; vcount < (BITCODE_BL)(_obj->o.sizefield); vcount++)    \
+        SUB_FIELD_##type (o, nam[vcount], dxf);                               \
+    }                                                                         \
+  FREE_IF (_obj->o.nam)
+#define SUB_FIELD_VECTOR_N(o, nam, type, size, dxf)                           \
+  if ((size) && _obj->o.nam)                                                  \
+    {                                                                         \
+      for (vcount = 0; vcount < (BITCODE_BL)(size); vcount++)                 \
         SUB_FIELD_##type (o, nam[vcount], dxf);                               \
     }                                                                         \
   FREE_IF (_obj->o.nam)
@@ -423,6 +431,9 @@ dwg_free_common_entity_data (Dwg_Object *obj)
   #include "common_entity_data.spec"
   if (dat->from_version >= R_2007 && _ent->color.flag & 0x40)
     FIELD_HANDLE (color.handle, 0, 430);
+  // an imported color name before r2004, which the spec does not free
+  FREE_IF (_ent->color.name);
+  FREE_IF (_ent->color.book_name);
   SINCE (R_13b1) {
     #include "common_entity_handle_data.spec"
   }
@@ -858,8 +869,8 @@ free_preR13_object (Dwg_Object *obj)
     }
   else
     return 1;
-  if (obj->type == DWG_TYPE_FREED)
-    return 1;
+  // A freed object has no tio, and is checked below. The type read from a
+  // preR13 DWG may be the same 0xfffd as DWG_TYPE_FREED: a deleted CIRCLE.
 
   /* preR13 objects can be entities or non-entities; they are allocated
      differently (see in_json/in_dxf). Guard the correct union member.
@@ -1187,7 +1198,7 @@ dwg_free_object (Dwg_Object *obj)
     }
   else
     return;
-  if (obj->type == DWG_TYPE_FREED || obj->tio.object == NULL)
+  if (obj->tio.object == NULL) // freed or empty
     return;
 
   PRE (R_13b1)
@@ -1493,7 +1504,7 @@ dwg_free_object_private (Dwg_Object *obj)
     }
   else
     return;
-  if (obj->type == DWG_TYPE_FREED || obj->tio.object == NULL)
+  if (obj->tio.object == NULL) // freed or empty
     return;
 
   switch (obj->type)

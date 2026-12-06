@@ -3094,7 +3094,7 @@ static const Dwg_DYNAPI_field _dwg_ARC_DIMENSION_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_ARC_DIMENSION, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_ARC_DIMENSION, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_ARC_DIMENSION, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_ARC_DIMENSION, text_rotation),
     0,0,0, 53 },
@@ -3358,7 +3358,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_ALIGNED_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_ALIGNED, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_ALIGNED, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_ALIGNED, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_ALIGNED, text_rotation),
     0,0,0, 53 },
@@ -3414,7 +3414,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_ANG2LN_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_ANG2LN, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_ANG2LN, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_ANG2LN, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_ANG2LN, text_rotation),
     0,0,0, 53 },
@@ -3472,7 +3472,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_ANG3PT_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_ANG3PT, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_ANG3PT, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_ANG3PT, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_ANG3PT, text_rotation),
     0,0,0, 53 },
@@ -3530,7 +3530,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_DIAMETER_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_DIAMETER, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_DIAMETER, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_DIAMETER, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_DIAMETER, text_rotation),
     0,0,0, 53 },
@@ -3584,7 +3584,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_LINEAR_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_LINEAR, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_LINEAR, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_LINEAR, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_LINEAR, text_rotation),
     0,0,0, 53 },
@@ -3642,7 +3642,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_ORDINATE_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_ORDINATE, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_ORDINATE, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_ORDINATE, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_ORDINATE, text_rotation),
     0,0,0, 53 },
@@ -3698,7 +3698,7 @@ static const Dwg_DYNAPI_field _dwg_DIMENSION_RADIUS_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_DIMENSION_RADIUS, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_DIMENSION_RADIUS, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_DIMENSION_RADIUS, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_DIMENSION_RADIUS, text_rotation),
     0,0,0, 53 },
@@ -4136,7 +4136,7 @@ static const Dwg_DYNAPI_field _dwg_LARGE_RADIAL_DIMENSION_fields[] = {
     0,0,0, 70 },
   { "flag1",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_entity_LARGE_RADIAL_DIMENSION, flag1),
     0,0,0, 0 },
-  { "user_text",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_entity_LARGE_RADIAL_DIMENSION, user_text),
+  { "user_text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_entity_LARGE_RADIAL_DIMENSION, user_text),
     1,1,1, 1 },
   { "text_rotation",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_entity_LARGE_RADIAL_DIMENSION, text_rotation),
     0,0,0, 53 },
@@ -5088,7 +5088,7 @@ static const Dwg_DYNAPI_field _dwg_POINTCLOUD_fields[] = {
     1,1,1, 1 },
   { "num_source_files",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_entity_POINTCLOUD, num_source_files),
     0,0,0, 90 },
-  { "source_files",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_entity_POINTCLOUD, source_files),
+  { "source_files",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_entity_POINTCLOUD, source_files),
     1,1,0, 2 },
   { "extents_min",	"3BD", sizeof (BITCODE_3BD),  OFF (struct _dwg_entity_POINTCLOUD, extents_min),
     1,0,0, 11 },
@@ -15047,7 +15047,7 @@ static const Dwg_DYNAPI_field _dwg_APPID_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_APPID, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_APPID, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_APPID, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_APPID, used),
     0,0,0, 0 },
@@ -15197,7 +15197,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCACTIONPARAM, name),
     1,1,1, 1 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -15233,7 +15233,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCARRAYACTIONBODY_fields[] = {
     0,0,0, 0 },
   { "aaab_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCARRAYACTIONBODY, aaab_version),
     0,0,0, 90 },
-  { "paramblock",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCARRAYACTIONBODY, paramblock),
+  { "paramblock",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCARRAYACTIONBODY, paramblock),
     1,1,1, 1 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCARRAYACTIONBODY, aap_version),
     0,0,0, 90 },
@@ -15257,7 +15257,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCARRAYMODIFYACTIONBODY_fields[] = {
     0,0,0, 0 },
   { "aaab_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCARRAYMODIFYACTIONBODY, aaab_version),
     0,0,0, 90 },
-  { "paramblock",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCARRAYMODIFYACTIONBODY, paramblock),
+  { "paramblock",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCARRAYMODIFYACTIONBODY, paramblock),
     1,1,1, 1 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCARRAYMODIFYACTIONBODY, aap_version),
     0,0,0, 90 },
@@ -15347,7 +15347,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCASMBODYACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCASMBODYACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCASMBODYACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCASMBODYACTIONPARAM, name),
     1,1,1, 1 },
   { "asdap_class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCASMBODYACTIONPARAM, asdap_class_version),
     0,0,0, 90 },
@@ -15395,7 +15395,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCCOMPOUNDACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCCOMPOUNDACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCCOMPOUNDACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCCOMPOUNDACTIONPARAM, name),
     1,1,1, 1 },
   { "acap_version",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_ASSOCCOMPOUNDACTIONPARAM, acap_version),
     0,0,0, 90 },
@@ -15463,7 +15463,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCEDGEACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCEDGEACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCEDGEACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCEDGEACTIONPARAM, name),
     1,1,1, 1 },
   { "asdap_class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCEDGEACTIONPARAM, asdap_class_version),
     0,0,0, 90 },
@@ -15553,7 +15553,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCFACEACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCFACEACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCFACEACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCFACEACTIONPARAM, name),
     1,1,1, 1 },
   { "asdap_class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCFACEACTIONPARAM, asdap_class_version),
     0,0,0, 90 },
@@ -15597,7 +15597,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCGEOMDEPENDENCY_fields[] = {
     0,0,0, 90 },
   { "enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_ASSOCGEOMDEPENDENCY, enabled),
     0,0,0, 290 },
-  { "classname",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCGEOMDEPENDENCY, classname),
+  { "classname",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCGEOMDEPENDENCY, classname),
     1,1,1, 1 },
   { "has_classname",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_ASSOCGEOMDEPENDENCY, has_classname),
     0,0,0, 0 },
@@ -15715,7 +15715,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCOBJECTACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCOBJECTACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCOBJECTACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCOBJECTACTIONPARAM, name),
     1,1,1, 1 },
   { "asdap_class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCOBJECTACTIONPARAM, asdap_class_version),
     0,0,0, 90 },
@@ -15773,7 +15773,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCOSNAPPOINTREFACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCOSNAPPOINTREFACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCOSNAPPOINTREFACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCOSNAPPOINTREFACTIONPARAM, name),
     1,1,1, 1 },
   { "acap_version",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_ASSOCOSNAPPOINTREFACTIONPARAM, acap_version),
     0,0,0, 90 },
@@ -15827,7 +15827,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCPATHACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCPATHACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCPATHACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCPATHACTIONPARAM, name),
     1,1,1, 1 },
   { "acap_version",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_ASSOCPATHACTIONPARAM, acap_version),
     0,0,0, 90 },
@@ -15895,7 +15895,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCPOINTREFACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCPOINTREFACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCPOINTREFACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCPOINTREFACTIONPARAM, name),
     1,1,1, 1 },
   { "acap_version",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_ASSOCPOINTREFACTIONPARAM, acap_version),
     0,0,0, 90 },
@@ -16081,7 +16081,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCVERTEXACTIONPARAM_fields[] = {
     0,0,0, 90 },
   { "aap_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCVERTEXACTIONPARAM, aap_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_ASSOCVERTEXACTIONPARAM, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_ASSOCVERTEXACTIONPARAM, name),
     1,1,1, 1 },
   { "asdap_class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_ASSOCVERTEXACTIONPARAM, asdap_class_version),
     0,0,0, 90 },
@@ -16117,7 +16117,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKALIGNEDCONSTRAINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16155,9 +16155,9 @@ static const Dwg_DYNAPI_field _dwg_BLOCKALIGNEDCONSTRAINTPARAMETER_fields[] = {
     1,0,0, 0 },
   { "dependency",	"H", sizeof (BITCODE_H),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, dependency),
     1,0,0, 330 },
-  { "expr_name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, expr_name),
+  { "expr_name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, expr_name),
     1,1,1, 305 },
-  { "expr_description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, expr_description),
+  { "expr_description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, expr_description),
     1,1,1, 306 },
   { "value",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_object_BLOCKALIGNEDCONSTRAINTPARAMETER, value),
     0,0,0, 140 },
@@ -16171,7 +16171,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKALIGNMENTGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKALIGNMENTGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKALIGNMENTGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKALIGNMENTGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKALIGNMENTGRIP, be_major),
     0,0,0, 98 },
@@ -16199,7 +16199,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKALIGNMENTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKALIGNMENTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKALIGNMENTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKALIGNMENTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKALIGNMENTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16245,7 +16245,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKANGULARCONSTRAINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKANGULARCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKANGULARCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKANGULARCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKANGULARCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16305,7 +16305,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKARRAYACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKARRAYACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKARRAYACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKARRAYACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKARRAYACTION, be_major),
     0,0,0, 98 },
@@ -16337,7 +16337,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKBASEPOINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKBASEPOINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKBASEPOINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKBASEPOINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKBASEPOINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16369,7 +16369,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKDIAMETRICCONSTRAINTPARAMETER_fields[] = 
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKDIAMETRICCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKDIAMETRICCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKDIAMETRICCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKDIAMETRICCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16425,7 +16425,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKFLIPACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKFLIPACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKFLIPACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKFLIPACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKFLIPACTION, be_major),
     0,0,0, 98 },
@@ -16459,7 +16459,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKFLIPGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKFLIPGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKFLIPGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKFLIPGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKFLIPGRIP, be_major),
     0,0,0, 98 },
@@ -16493,7 +16493,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKFLIPPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKFLIPPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKFLIPPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKFLIPPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKFLIPPARAMETER, be_major),
     0,0,0, 98 },
@@ -16563,7 +16563,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKHORIZONTALCONSTRAINTPARAMETER_fields[] =
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16601,9 +16601,9 @@ static const Dwg_DYNAPI_field _dwg_BLOCKHORIZONTALCONSTRAINTPARAMETER_fields[] =
     1,0,0, 0 },
   { "dependency",	"H", sizeof (BITCODE_H),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, dependency),
     1,0,0, 330 },
-  { "expr_name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, expr_name),
+  { "expr_name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, expr_name),
     1,1,1, 305 },
-  { "expr_description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, expr_description),
+  { "expr_description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, expr_description),
     1,1,1, 306 },
   { "value",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_object_BLOCKHORIZONTALCONSTRAINTPARAMETER, value),
     0,0,0, 140 },
@@ -16617,7 +16617,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLINEARCONSTRAINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16655,9 +16655,9 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLINEARCONSTRAINTPARAMETER_fields[] = {
     1,0,0, 0 },
   { "dependency",	"H", sizeof (BITCODE_H),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, dependency),
     1,0,0, 330 },
-  { "expr_name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, expr_name),
+  { "expr_name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, expr_name),
     1,1,1, 305 },
-  { "expr_description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, expr_description),
+  { "expr_description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, expr_description),
     1,1,1, 306 },
   { "value",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_object_BLOCKLINEARCONSTRAINTPARAMETER, value),
     0,0,0, 140 },
@@ -16671,7 +16671,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLINEARGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLINEARGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLINEARGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLINEARGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLINEARGRIP, be_major),
     0,0,0, 98 },
@@ -16699,7 +16699,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLINEARPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLINEARPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLINEARPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLINEARPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLINEARPARAMETER, be_major),
     0,0,0, 98 },
@@ -16751,7 +16751,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLOOKUPACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, be_major),
     0,0,0, 98 },
@@ -16777,7 +16777,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLOOKUPACTION_fields[] = {
     0,0,0, 93 },
   { "lut",	"Dwg_BLOCKLOOKUPACTION_lut*", sizeof (Dwg_BLOCKLOOKUPACTION_lut*),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, lut),
     1,1,0, 0 },
-  { "exprs",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, exprs),
+  { "exprs",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, exprs),
     1,1,0, 302 },
   { "b280",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_BLOCKLOOKUPACTION, b280),
     0,0,0, 280 },
@@ -16789,7 +16789,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLOOKUPGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLOOKUPGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLOOKUPGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLOOKUPGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLOOKUPGRIP, be_major),
     0,0,0, 98 },
@@ -16815,7 +16815,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKLOOKUPPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKLOOKUPPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKLOOKUPPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKLOOKUPPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKLOOKUPPARAMETER, be_major),
     0,0,0, 98 },
@@ -16849,7 +16849,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKMOVEACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKMOVEACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKMOVEACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKMOVEACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKMOVEACTION, be_major),
     0,0,0, 98 },
@@ -16897,7 +16897,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPOINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKPOINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKPOINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKPOINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKPOINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -16931,7 +16931,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPOLARGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKPOLARGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKPOLARGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKPOLARGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKPOLARGRIP, be_major),
     0,0,0, 98 },
@@ -16957,7 +16957,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPOLARPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKPOLARPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKPOLARPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKPOLARPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKPOLARPARAMETER, be_major),
     0,0,0, 98 },
@@ -17015,7 +17015,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPOLARSTRETCHACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKPOLARSTRETCHACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKPOLARSTRETCHACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKPOLARSTRETCHACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKPOLARSTRETCHACTION, be_major),
     0,0,0, 98 },
@@ -17069,7 +17069,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPROPERTIESTABLEGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKPROPERTIESTABLEGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKPROPERTIESTABLEGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKPROPERTIESTABLEGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKPROPERTIESTABLEGRIP, be_major),
     0,0,0, 98 },
@@ -17095,7 +17095,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKRADIALCONSTRAINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKRADIALCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKRADIALCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKRADIALCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKRADIALCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -17159,7 +17159,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKROTATEACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKROTATEACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKROTATEACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKROTATEACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKROTATEACTION, be_major),
     0,0,0, 98 },
@@ -17193,7 +17193,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKROTATIONGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKROTATIONGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKROTATIONGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKROTATIONGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKROTATIONGRIP, be_major),
     0,0,0, 98 },
@@ -17219,7 +17219,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKROTATIONPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKROTATIONPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKROTATIONPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKROTATIONPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKROTATIONPARAMETER, be_major),
     0,0,0, 98 },
@@ -17273,7 +17273,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKSCALEACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKSCALEACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKSCALEACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKSCALEACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKSCALEACTION, be_major),
     0,0,0, 98 },
@@ -17307,7 +17307,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKSTRETCHACTION_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKSTRETCHACTION, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKSTRETCHACTION, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKSTRETCHACTION, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKSTRETCHACTION, be_major),
     0,0,0, 98 },
@@ -17353,7 +17353,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKUSERPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKUSERPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKUSERPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKUSERPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKUSERPARAMETER, be_major),
     0,0,0, 98 },
@@ -17391,7 +17391,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKVERTICALCONSTRAINTPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, be_major),
     0,0,0, 98 },
@@ -17429,9 +17429,9 @@ static const Dwg_DYNAPI_field _dwg_BLOCKVERTICALCONSTRAINTPARAMETER_fields[] = {
     1,0,0, 0 },
   { "dependency",	"H", sizeof (BITCODE_H),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, dependency),
     1,0,0, 330 },
-  { "expr_name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, expr_name),
+  { "expr_name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, expr_name),
     1,1,1, 305 },
-  { "expr_description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, expr_description),
+  { "expr_description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, expr_description),
     1,1,1, 306 },
   { "value",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_object_BLOCKVERTICALCONSTRAINTPARAMETER, value),
     0,0,0, 140 },
@@ -17445,7 +17445,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKVISIBILITYGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKVISIBILITYGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKVISIBILITYGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKVISIBILITYGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKVISIBILITYGRIP, be_major),
     0,0,0, 98 },
@@ -17471,7 +17471,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKVISIBILITYPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKVISIBILITYPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKVISIBILITYPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKVISIBILITYPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKVISIBILITYPARAMETER, be_major),
     0,0,0, 98 },
@@ -17515,7 +17515,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKXYGRIP_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKXYGRIP, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKXYGRIP, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKXYGRIP, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKXYGRIP, be_major),
     0,0,0, 98 },
@@ -17541,7 +17541,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKXYPARAMETER_fields[] = {
     1,1,0, 0 },
   { "evalexpr",	"Dwg_EvalExpr", sizeof (Dwg_EvalExpr),  OFF (struct _dwg_object_BLOCKXYPARAMETER, evalexpr),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCKXYPARAMETER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCKXYPARAMETER, name),
     1,1,1, 300 },
   { "be_major",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_BLOCKXYPARAMETER, be_major),
     0,0,0, 98 },
@@ -17617,7 +17617,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCK_HEADER_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_BLOCK_HEADER, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_BLOCK_HEADER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_BLOCK_HEADER, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_BLOCK_HEADER, used),
     0,0,0, 0 },
@@ -17985,7 +17985,7 @@ static const Dwg_DYNAPI_field _dwg_DIMSTYLE_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_DIMSTYLE, flag),
     0,0,0, 70 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_DIMSTYLE, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_DIMSTYLE, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_DIMSTYLE, used),
     0,0,0, 0 },
@@ -18611,7 +18611,7 @@ static const Dwg_DYNAPI_field _dwg_LAYER_fields[] = {
     1,1,0, 0 },
   { "flag",	"BS", sizeof (BITCODE_RC),  OFF (struct _dwg_object_LAYER, flag),
     0,0,0, 0 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_LAYER, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_LAYER, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_LAYER, used),
     0,0,0, 0 },
@@ -18667,7 +18667,7 @@ static const Dwg_DYNAPI_field _dwg_LAYER_FILTER_fields[] = {
     1,1,0, 0 },
   { "num_names",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_LAYER_FILTER, num_names),
     0,0,0, 0 },
-  { "names",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_object_LAYER_FILTER, names),
+  { "names",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_object_LAYER_FILTER, names),
     1,1,0, 8 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -18777,7 +18777,7 @@ static const Dwg_DYNAPI_field _dwg_LTYPE_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_LTYPE, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_LTYPE, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_LTYPE, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_LTYPE, used),
     0,0,0, 0 },
@@ -18919,7 +18919,7 @@ static const Dwg_DYNAPI_field _dwg_MENTALRAYRENDERSETTINGS_fields[] = {
     1,1,0, 0 },
   { "class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, class_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, name),
     1,1,1, 1 },
   { "fog_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, fog_enabled),
     0,0,0, 290 },
@@ -18929,9 +18929,9 @@ static const Dwg_DYNAPI_field _dwg_MENTALRAYRENDERSETTINGS_fields[] = {
     0,0,0, 290 },
   { "environ_image_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, environ_image_enabled),
     0,0,0, 290 },
-  { "environ_image_filename",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, environ_image_filename),
+  { "environ_image_filename",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, environ_image_filename),
     1,1,1, 1 },
-  { "description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, description),
+  { "description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, description),
     1,1,1, 1 },
   { "display_index",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_MENTALRAYRENDERSETTINGS, display_index),
     0,0,0, 90 },
@@ -19545,7 +19545,7 @@ static const Dwg_DYNAPI_field _dwg_RAPIDRTRENDERSETTINGS_fields[] = {
     1,1,0, 0 },
   { "class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, class_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, name),
     1,1,1, 1 },
   { "fog_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, fog_enabled),
     0,0,0, 290 },
@@ -19555,9 +19555,9 @@ static const Dwg_DYNAPI_field _dwg_RAPIDRTRENDERSETTINGS_fields[] = {
     0,0,0, 290 },
   { "environ_image_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, environ_image_enabled),
     0,0,0, 290 },
-  { "environ_image_filename",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, environ_image_filename),
+  { "environ_image_filename",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, environ_image_filename),
     1,1,1, 1 },
-  { "description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, description),
+  { "description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, description),
     1,1,1, 1 },
   { "display_index",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_RAPIDRTRENDERSETTINGS, display_index),
     0,0,0, 90 },
@@ -19713,7 +19713,7 @@ static const Dwg_DYNAPI_field _dwg_RENDERSETTINGS_fields[] = {
     1,1,0, 0 },
   { "class_version",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_RENDERSETTINGS, class_version),
     0,0,0, 90 },
-  { "name",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RENDERSETTINGS, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RENDERSETTINGS, name),
     1,1,1, 1 },
   { "fog_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_RENDERSETTINGS, fog_enabled),
     0,0,0, 290 },
@@ -19723,9 +19723,9 @@ static const Dwg_DYNAPI_field _dwg_RENDERSETTINGS_fields[] = {
     0,0,0, 290 },
   { "environ_image_enabled",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_object_RENDERSETTINGS, environ_image_enabled),
     0,0,0, 290 },
-  { "environ_image_filename",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RENDERSETTINGS, environ_image_filename),
+  { "environ_image_filename",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RENDERSETTINGS, environ_image_filename),
     1,1,1, 1 },
-  { "description",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_RENDERSETTINGS, description),
+  { "description",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_RENDERSETTINGS, description),
     1,1,1, 1 },
   { "display_index",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_object_RENDERSETTINGS, display_index),
     0,0,0, 90 },
@@ -19961,7 +19961,7 @@ static const Dwg_DYNAPI_field _dwg_STYLE_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_STYLE, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_STYLE, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_STYLE, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_STYLE, used),
     0,0,0, 0 },
@@ -20225,7 +20225,7 @@ static const Dwg_DYNAPI_field _dwg_UCS_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_UCS, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_UCS, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_UCS, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_UCS, used),
     0,0,0, 0 },
@@ -20291,7 +20291,7 @@ static const Dwg_DYNAPI_field _dwg_VIEW_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_VIEW, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_VIEW, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_VIEW, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_VIEW, used),
     0,0,0, 0 },
@@ -20623,7 +20623,7 @@ static const Dwg_DYNAPI_field _dwg_VISUALSTYLE_fields[] = {
     0,0,0, 90 },
   { "edge_wiggle_int",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_VISUALSTYLE, edge_wiggle_int),
     0,0,0, 176 },
-  { "strokes",	"T", sizeof (BITCODE_TV),  OFF (struct _dwg_object_VISUALSTYLE, strokes),
+  { "strokes",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_VISUALSTYLE, strokes),
     1,1,1, 1 },
   { "strokes_int",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_object_VISUALSTYLE, strokes_int),
     0,0,0, 176 },
@@ -20647,7 +20647,7 @@ static const Dwg_DYNAPI_field _dwg_VPORT_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_VPORT, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_VPORT, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_VPORT, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_VPORT, used),
     0,0,0, 0 },
@@ -20781,7 +20781,7 @@ static const Dwg_DYNAPI_field _dwg_VX_TABLE_RECORD_fields[] = {
     1,1,0, 0 },
   { "flag",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_object_VX_TABLE_RECORD, flag),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_object_VX_TABLE_RECORD, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_object_VX_TABLE_RECORD, name),
     1,1,1, 0 },
   { "used",	"RSd", sizeof (BITCODE_RSd),  OFF (struct _dwg_object_VX_TABLE_RECORD, used),
     0,0,0, 0 },
@@ -20851,7 +20851,7 @@ static const Dwg_DYNAPI_field _dwg_ASSOCARRAYPARAMETERS_fields[] = {
     0,0,0, 0 },
   { "num_items",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_abstractobject_ASSOCARRAYPARAMETERS, num_items),
     0,0,0, 0 },
-  { "classname",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_abstractobject_ASSOCARRAYPARAMETERS, classname),
+  { "classname",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_abstractobject_ASSOCARRAYPARAMETERS, classname),
     1,1,1, 0 },
   { "items",	"Dwg_ASSOCARRAYITEM*", sizeof (Dwg_ASSOCARRAYITEM*),  OFF (struct _dwg_abstractobject_ASSOCARRAYPARAMETERS, items),
     1,1,0, 0 },
@@ -22550,7 +22550,7 @@ static const Dwg_DYNAPI_field _dwg_AECCCorridorFeatureStyle_fields[] = {
     1,0,0, 0 },
   { "num_unknown_30",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCCorridorFeatureStyle, num_unknown_30),
     0,0,0, 0 },
-  { "unknown_30",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCCorridorFeatureStyle, unknown_30),
+  { "unknown_30",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCCorridorFeatureStyle, unknown_30),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -24882,7 +24882,7 @@ static const Dwg_DYNAPI_field _dwg_AECCDbLegendScheduleTableStyle_fields[] = {
     0,0,0, 0 },
   { "num_unknown_240",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCDbLegendScheduleTableStyle, num_unknown_240),
     0,0,0, 0 },
-  { "unknown_240",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCDbLegendScheduleTableStyle, unknown_240),
+  { "unknown_240",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCDbLegendScheduleTableStyle, unknown_240),
     1,1,0, 0 },
   { "num_unknown_258",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_AECCDbLegendScheduleTableStyle, num_unknown_258),
     0,0,0, 0 },
@@ -25556,7 +25556,7 @@ static const Dwg_DYNAPI_field _dwg_AECCDbPartSizeFilter_fields[] = {
     1,0,0, 0 },
   { "num_unknown_100",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCDbPartSizeFilter, num_unknown_100),
     0,0,0, 0 },
-  { "unknown_100",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCDbPartSizeFilter, unknown_100),
+  { "unknown_100",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCDbPartSizeFilter, unknown_100),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -26566,7 +26566,7 @@ static const Dwg_DYNAPI_field _dwg_AECCDbRoadwayStyleSet_Traits_fields[] = {
     1,0,0, 0 },
   { "num_unknown_60",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCDbRoadwayStyleSet_Traits, num_unknown_60),
     0,0,0, 0 },
-  { "unknown_60",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCDbRoadwayStyleSet_Traits, unknown_60),
+  { "unknown_60",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCDbRoadwayStyleSet_Traits, unknown_60),
     1,1,0, 0 },
   { "unknown_78",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_AECCDbRoadwayStyleSet_Traits, unknown_78),
     1,1,1, 0 },
@@ -27348,7 +27348,7 @@ static const Dwg_DYNAPI_field _dwg_AECCDbUserDefinedAttribute_fields[] = {
     0,0,0, 0 },
   { "num_enum_values",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCDbUserDefinedAttribute, num_enum_values),
     0,0,0, 0 },
-  { "enum_values",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCDbUserDefinedAttribute, enum_values),
+  { "enum_values",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCDbUserDefinedAttribute, enum_values),
     1,1,0, 0 },
   { "type_name_is_AeccAttributeTypeInfoString",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_AECCDbUserDefinedAttribute, type_name_is_AeccAttributeTypeInfoString),
     0,0,0, 0 },
@@ -36616,7 +36616,7 @@ static const Dwg_DYNAPI_field _dwg_AECCSubassemblyData_shapes_fields[] = {
 static const Dwg_DYNAPI_field _dwg_AECCSubassemblyEnt_fields[] = {
   { "num_vec_18",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCSubassemblyEnt, num_vec_18),
     0,0,0, 0 },
-  { "vec_18",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCSubassemblyEnt, vec_18),
+  { "vec_18",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCSubassemblyEnt, vec_18),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -36642,7 +36642,7 @@ static const Dwg_DYNAPI_field _dwg_AECCSubassemblyEntTraits_fields[] = {
     1,0,0, 0 },
   { "num_unknown_60",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECCSubassemblyEntTraits, num_unknown_60),
     0,0,0, 0 },
-  { "unknown_60",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECCSubassemblyEntTraits, unknown_60),
+  { "unknown_60",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECCSubassemblyEntTraits, unknown_60),
     1,1,0, 0 },
   { "unknown_78",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_AECCSubassemblyEntTraits, unknown_78),
     1,1,1, 0 },
@@ -39416,7 +39416,7 @@ static const Dwg_DYNAPI_field _dwg_AECDbDispPropsDimGroup_fields[] = {
 static const Dwg_DYNAPI_field _dwg_AECDbDispPropsDimGroup_chain_settings_fields[] = {
   { "num_chain_setting_flags",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECDbDispPropsDimGroup_chain_settings, num_chain_setting_flags),
     0,0,0, 0 },
-  { "chain_setting_flags",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECDbDispPropsDimGroup_chain_settings, chain_setting_flags),
+  { "chain_setting_flags",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECDbDispPropsDimGroup_chain_settings, chain_setting_flags),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -45110,7 +45110,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpAreaGroup_fields[] = {
     1,0,0, 0 },
   { "num_unknown_138",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpAreaGroup, num_unknown_138),
     0,0,0, 0 },
-  { "unknown_138",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpAreaGroup, unknown_138),
+  { "unknown_138",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpAreaGroup, unknown_138),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -45144,7 +45144,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpAreaGroupDefNode_fields[] = {
     1,0,0, 0 },
   { "num_algorithms",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpAreaGroupDefNode, num_algorithms),
     0,0,0, 0 },
-  { "algorithms",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpAreaGroupDefNode, algorithms),
+  { "algorithms",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpAreaGroupDefNode, algorithms),
     1,1,0, 0 },
   { "num_modifiers",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpAreaGroupDefNode, num_modifiers),
     0,0,0, 0 },
@@ -45174,7 +45174,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpAreaModifier_fields[] = {
     1,1,0, 0 },
   { "num_algorithms",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpAreaModifier, num_algorithms),
     0,0,0, 0 },
-  { "algorithms",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpAreaModifier, algorithms),
+  { "algorithms",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpAreaModifier, algorithms),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -45194,7 +45194,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpAreaProposalNames_fields[] = {
     0,0,0, 0 },
   { "num_proposal_names",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpAreaProposalNames, num_proposal_names),
     0,0,0, 0 },
-  { "proposal_names",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpAreaProposalNames, proposal_names),
+  { "proposal_names",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpAreaProposalNames, proposal_names),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -47420,7 +47420,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpSpaceModifier_fields[] = {
     1,1,0, 0 },
   { "num_algorithms",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpSpaceModifier, num_algorithms),
     0,0,0, 0 },
-  { "algorithms",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpSpaceModifier, algorithms),
+  { "algorithms",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpSpaceModifier, algorithms),
     1,1,0, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -48084,7 +48084,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpZone_fields[] = {
     0,0,0, 0 },
   { "num_calculation_types",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpZone, num_calculation_types),
     0,0,0, 0 },
-  { "calculation_types",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpZone, calculation_types),
+  { "calculation_types",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpZone, calculation_types),
     1,1,0, 0 },
   { "has_unknown_198",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_AECImpZone, has_unknown_198),
     0,0,0, 0 },
@@ -48118,7 +48118,7 @@ static const Dwg_DYNAPI_field _dwg_AECImpZoneDefNode_fields[] = {
     1,0,0, 0 },
   { "num_calculation_types",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpZoneDefNode, num_calculation_types),
     0,0,0, 0 },
-  { "calculation_types",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AECImpZoneDefNode, calculation_types),
+  { "calculation_types",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AECImpZoneDefNode, calculation_types),
     1,1,0, 0 },
   { "num_modifiers",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AECImpZoneDefNode, num_modifiers),
     0,0,0, 0 },
@@ -57808,43 +57808,43 @@ static const Dwg_DYNAPI_field _dwg_AcmSurfTextStdImpl_fields[] = {
     1,1,0, 0 },
   { "num_unknown_b8",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_b8),
     0,0,0, 0 },
-  { "unknown_b8",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_b8),
+  { "unknown_b8",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_b8),
     1,1,0, 0 },
   { "num_unknown_c0",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_c0),
     0,0,0, 0 },
-  { "unknown_c0",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_c0),
+  { "unknown_c0",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_c0),
     1,1,0, 0 },
   { "num_unknown_c8",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_c8),
     0,0,0, 0 },
-  { "unknown_c8",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_c8),
+  { "unknown_c8",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_c8),
     1,1,0, 0 },
   { "num_unknown_d0",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_d0),
     0,0,0, 0 },
-  { "unknown_d0",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_d0),
+  { "unknown_d0",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_d0),
     1,1,0, 0 },
   { "num_unknown_d8",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_d8),
     0,0,0, 0 },
-  { "unknown_d8",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_d8),
+  { "unknown_d8",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_d8),
     1,1,0, 0 },
   { "num_unknown_e0",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_e0),
     0,0,0, 0 },
-  { "unknown_e0",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_e0),
+  { "unknown_e0",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_e0),
     1,1,0, 0 },
   { "num_unknown_e8",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_e8),
     0,0,0, 0 },
-  { "unknown_e8",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_e8),
+  { "unknown_e8",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_e8),
     1,1,0, 0 },
   { "num_unknown_f0",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_f0),
     0,0,0, 0 },
-  { "unknown_f0",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_f0),
+  { "unknown_f0",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_f0),
     1,1,0, 0 },
   { "num_unknown_f8",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_f8),
     0,0,0, 0 },
-  { "unknown_f8",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_f8),
+  { "unknown_f8",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_f8),
     1,1,0, 0 },
   { "num_unknown_100",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_AcmSurfTextStdImpl, num_unknown_100),
     0,0,0, 0 },
-  { "unknown_100",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_100),
+  { "unknown_100",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_AcmSurfTextStdImpl, unknown_100),
     1,1,0, 0 },
   { "surf_ind_leader_arw_scale",	"BD", sizeof (BITCODE_BD),  OFF (struct _dwg_AcmSurfTextStdImpl, surf_ind_leader_arw_scale),
     0,0,0, 0 },
@@ -59880,7 +59880,7 @@ static const Dwg_DYNAPI_field _dwg_AttrAttachAcMeValArray_attachs_fields[] = {
 static const Dwg_DYNAPI_field _dwg_BLOCKACTION_connectionpts_fields[] = {
   { "code",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_BLOCKACTION_connectionpts, code),
     0,0,0, 0 },
-  { "name",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_BLOCKACTION_connectionpts, name),
+  { "name",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_BLOCKACTION_connectionpts, name),
     1,1,1, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -59914,7 +59914,7 @@ static const Dwg_DYNAPI_field _dwg_BLOCKPARAMETER_connection_fields[] = {
 };
 /* from typedef struct _dwg_BLOCKPARAMVALUESET: (sorted by offset) */
 static const Dwg_DYNAPI_field _dwg_BLOCKPARAMVALUESET_fields[] = {
-  { "desc",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_BLOCKPARAMVALUESET, desc),
+  { "desc",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_BLOCKPARAMVALUESET, desc),
     1,1,1, 0 },
   { "flags",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_BLOCKPARAMVALUESET, flags),
     0,0,0, 0 },
@@ -60278,11 +60278,11 @@ static const Dwg_DYNAPI_field _dwg_DIMASSOC_Ref_fields[] = {
     0,0,0, 91 },
   { "num_xrefpaths",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_DIMASSOC_Ref, num_xrefpaths),
     0,0,0, 0 },
-  { "xrefpaths",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_DIMASSOC_Ref, xrefpaths),
+  { "xrefpaths",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_DIMASSOC_Ref, xrefpaths),
     1,1,0, 301 },
   { "num_intersec_xrefpaths",	"BS", sizeof (BITCODE_BS),  OFF (struct _dwg_DIMASSOC_Ref, num_intersec_xrefpaths),
     0,0,0, 0 },
-  { "intersec_xrefpaths",	"TV*", sizeof (BITCODE_TV*),  OFF (struct _dwg_DIMASSOC_Ref, intersec_xrefpaths),
+  { "intersec_xrefpaths",	"T*", sizeof (BITCODE_T*),  OFF (struct _dwg_DIMASSOC_Ref, intersec_xrefpaths),
     1,1,0, 0 },
   { "has_lastpt_ref",	"B", sizeof (BITCODE_B),  OFF (struct _dwg_DIMASSOC_Ref, has_lastpt_ref),
     0,0,0, 75 },
@@ -60470,7 +60470,7 @@ static const Dwg_DYNAPI_field _dwg_EvalExpr_fields[] = {
     1,0,0, 0 },
   { "value.pt3d",	"3BD", sizeof (BITCODE_3BD),  OFF (struct _dwg_EvalExpr, value.pt3d),
     1,0,0, 0 },
-  { "value.text1",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_EvalExpr, value.text1),
+  { "value.text1",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_EvalExpr, value.text1),
     1,1,1, 0 },
   { "value.long90",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_EvalExpr, value.long90),
     0,0,0, 0 },
@@ -60494,7 +60494,7 @@ static const Dwg_DYNAPI_field _dwg_EvalVariant_fields[] = {
     0,0,0, 0 },
   { "u.rc",	"RC", sizeof (BITCODE_RC),  OFF (struct _dwg_EvalVariant, u.rc),
     0,0,0, 0 },
-  { "u.text",	"TV", sizeof (BITCODE_TV),  OFF (struct _dwg_EvalVariant, u.text),
+  { "u.text",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_EvalVariant, u.text),
     1,1,1, 0 },
   { "u.handle",	"H", sizeof (BITCODE_H),  OFF (struct _dwg_EvalVariant, u.handle),
     1,0,0, 0 },
@@ -60513,13 +60513,13 @@ static const Dwg_DYNAPI_field _dwg_FIELD_ChildValue_fields[] = {
 /* from typedef struct _dwg_FileDepList_Files: (sorted by offset) */
 static const Dwg_DYNAPI_field _dwg_FileDepList_Files_fields[] = {
   { "filename",	"T32", sizeof (BITCODE_T32),  OFF (struct _dwg_FileDepList_Files, filename),
-    1,0,0, 0 },
+    1,1,1, 0 },
   { "filepath",	"T32", sizeof (BITCODE_T32),  OFF (struct _dwg_FileDepList_Files, filepath),
-    1,0,0, 0 },
+    1,1,1, 0 },
   { "fingerprint",	"T32", sizeof (BITCODE_T32),  OFF (struct _dwg_FileDepList_Files, fingerprint),
-    1,0,0, 0 },
+    1,1,1, 0 },
   { "version",	"T32", sizeof (BITCODE_T32),  OFF (struct _dwg_FileDepList_Files, version),
-    1,0,0, 0 },
+    1,1,1, 0 },
   { "feature_index",	"RL", sizeof (BITCODE_RL),  OFF (struct _dwg_FileDepList_Files, feature_index),
     0,0,0, 0 },
   { "timestamp",	"RL", sizeof (BITCODE_RL),  OFF (struct _dwg_FileDepList_Files, timestamp),
@@ -62351,9 +62351,9 @@ static const Dwg_DYNAPI_field _dwg_StructBtnStateImpl_fields[] = {
 /* from typedef struct _dwg_SummaryInfo_Property: (sorted by offset) */
 static const Dwg_DYNAPI_field _dwg_SummaryInfo_Property_fields[] = {
   { "tag",	"T16", sizeof (BITCODE_T16),  OFF (struct _dwg_SummaryInfo_Property, tag),
-    1,0,0, 0 },
+    1,1,1, 0 },
   { "value",	"T16", sizeof (BITCODE_T16),  OFF (struct _dwg_SummaryInfo_Property, value),
-    1,0,0, 0 },
+    1,1,1, 0 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
 /* from typedef struct _dwg_TABLEGEOMETRY_Cell: (sorted by offset) */
@@ -62468,7 +62468,7 @@ static const Dwg_DYNAPI_field _dwg_TABLESTYLE_rowstyle_fields[] = {
     0,0,0, 90 },
   { "unit_type",	"BL", sizeof (BITCODE_BL),  OFF (struct _dwg_TABLESTYLE_rowstyle, unit_type),
     0,0,0, 91 },
-  { "format_string",	"TU", sizeof (BITCODE_TU),  OFF (struct _dwg_TABLESTYLE_rowstyle, format_string),
+  { "format_string",	"T", sizeof (BITCODE_T),  OFF (struct _dwg_TABLESTYLE_rowstyle, format_string),
     1,1,1, 1 },
   {NULL,	NULL,	0,	0,	0,0,0, 0},
 };
@@ -69681,6 +69681,21 @@ dwg_dynapi_subclass_size (const char *restrict name)
   return f ? f->size : 0;
 }
 
+// The UTF-8 text of a string field. Sets isnew if the text must be freed
+static bool
+dynapi_utf8text (const void *restrict fieldp, char **restrict out,
+                 int *restrict isnew)
+{
+  const BITCODE_T s = *(const BITCODE_T *)fieldp;
+  char *utf8 = bit_T_to_utf8 (s);
+  if (s && !utf8) // some conversion error, invalid wchar (nyi)
+    return false;
+  *out = utf8;
+  if (isnew)
+    *isnew = utf8 && utf8 != s->str;
+  return true;
+}
+
 /* generic field getters */
 EXPORT bool
 dwg_dynapi_entity_value (void *restrict _obj, const char *restrict name,
@@ -69746,8 +69761,6 @@ dwg_dynapi_entity_utf8text (void *restrict _obj, const char *restrict name,
       }
     {
       const Dwg_DYNAPI_field *f = dwg_dynapi_entity_field (name, fieldname);
-      const Dwg_Data *dwg = obj ? obj->parent : NULL;
-      const bool is_tu = dwg ? IS_FROM_TU_DWG (dwg) : false;
 
       if (!f || !f->is_string)
         {
@@ -69758,23 +69771,7 @@ dwg_dynapi_entity_utf8text (void *restrict _obj, const char *restrict name,
       if (fp)
         memcpy (fp, f, sizeof (Dwg_DYNAPI_field));
 
-      if (is_tu && strNE (f->type, "TF")) /* not TF */
-        {
-          BITCODE_TU wstr = *(BITCODE_TU*)((char*)_obj + f->offset);
-          char *utf8 = bit_convert_TU (wstr);
-          if (wstr && !utf8) // some conversion error, invalid wchar (nyi)
-            return false;
-          *out = utf8;
-          if (isnew)
-            *isnew = 1;
-        }
-      else
-        {
-          char *utf8 = *(char **)((char*)_obj + f->offset);
-          *out = utf8;
-        }
-
-      return true;
+      return dynapi_utf8text ((char *)_obj + f->offset, out, isnew);
     }
   }
 }
@@ -69824,29 +69821,11 @@ dwg_dynapi_header_utf8text (const Dwg_Data *restrict dwg,
     if (f && f->is_string)
       {
         const Dwg_Header_Variables *const _obj = &dwg->header_vars;
-        const bool is_tu = IS_FROM_TU_DWG (dwg);
-        const bool is_fixed = strEQc (f->type, "TF");
 
         if (fp)
           memcpy (fp, f, sizeof (Dwg_DYNAPI_field));
 
-        if (is_tu && !is_fixed) /* not TF */
-          {
-            BITCODE_TU wstr = *(BITCODE_TU*)((char*)_obj + f->offset);
-            char *utf8 = bit_convert_TU (wstr);
-            if (wstr && !utf8) // some conversion error, invalid wchar (nyi)
-              return false;
-            *out = utf8;
-            if (isnew)
-              *isnew = 1;
-          }
-        else
-          {
-            char *utf8 = *(char **)((char*)_obj + f->offset);
-            *out = utf8;
-          }
-
-        return true;
+        return dynapi_utf8text ((char *)_obj + f->offset, out, isnew);
       }
     else
       {
@@ -69931,7 +69910,6 @@ dwg_dynapi_common_utf8text(void *restrict _obj, const char *restrict fieldname,
     Dwg_DYNAPI_field *f;
     int error;
     const Dwg_Object *obj = dwg_obj_generic_to_object (_obj, &error);
-    Dwg_Data *dwg = NULL;
 
     if (!obj || error)
       {
@@ -69941,7 +69919,6 @@ dwg_dynapi_common_utf8text(void *restrict _obj, const char *restrict fieldname,
       }
     if (obj->supertype == DWG_SUPERTYPE_ENTITY)
       {
-        dwg = obj ? obj->parent : ((Dwg_Entity_UNKNOWN_ENT *)_obj)->parent->dwg;
         _obj = obj->tio.entity;
         f = (Dwg_DYNAPI_field *)bsearch (
             fieldname, _dwg_object_entity_fields,
@@ -69950,7 +69927,6 @@ dwg_dynapi_common_utf8text(void *restrict _obj, const char *restrict fieldname,
       }
     else if (obj->supertype == DWG_SUPERTYPE_OBJECT)
       {
-        dwg = obj ? obj->parent : ((Dwg_Object_UNKNOWN_OBJ *)_obj)->parent->dwg;
         _obj = obj->tio.object;
         f = (Dwg_DYNAPI_field *)bsearch (
             fieldname, _dwg_object_object_fields,
@@ -69966,28 +69942,10 @@ dwg_dynapi_common_utf8text(void *restrict _obj, const char *restrict fieldname,
 
     if (f && f->is_string)
       {
-        const bool is_tu = IS_FROM_TU_DWG (dwg);
-
         if (fp)
           memcpy (fp, f, sizeof(Dwg_DYNAPI_field));
 
-        if (is_tu && strNE (f->type, "TF")) /* not TF */
-          {
-            BITCODE_TU wstr = *(BITCODE_TU*)((char*)_obj + f->offset);
-            char *utf8 = bit_convert_TU (wstr);
-            if (wstr && !utf8) // some conversion error, invalid wchar (nyi)
-              return false;
-            *out = utf8;
-            if (isnew)
-              *isnew = 1;
-          }
-        else
-          {
-            char *utf8 = *(char **)((char*)_obj + f->offset);
-            *out = utf8;
-          }
-
-        return true;
+        return dynapi_utf8text ((char *)_obj + f->offset, out, isnew);
       }
     else
       {
@@ -69998,68 +69956,31 @@ dwg_dynapi_common_utf8text(void *restrict _obj, const char *restrict fieldname,
   }
 }
 
-// create a fresh string
+// Sets a field. A string is always stored as a fresh copy: is_utf8 from a
+// UTF-8 C string (char **), else from a Dwg_String (BITCODE_T *). The old
+// string is freed.
 static void
 dynapi_set_helper (void *restrict old, const Dwg_DYNAPI_field *restrict f,
-                   const Dwg_Data *dwg, const void *restrict value,
-                   const bool is_utf8)
+                   const void *restrict value, const bool is_utf8)
 {
-  // TODO: sanity checks. is_malloc (TF), copy zero's (TFv)
-  // if text strcpy or wcscpy, or do utf8 conversion.
-  //if ((char*)old && f->is_malloc)
-  //  free (old);
-  if (f->is_malloc)
+  if (f->is_string)
     {
-      // NULL ptr
-      if (!*(char**)value)
-        memcpy (old, value, sizeof (char*));
-      // fixed length (but not yet TF)
-      else if (strEQc (f->type, "TFv"))
+      BITCODE_T str;
+      // a NULL ptr stays NULL
+      if (is_utf8)
         {
-          char *str = (char *)calloc (f->size + 1, 1);
-          strncpy (str, *(char**)value, f->size);
-          // we copy just the pointer to heap-alloced str, not the string
-          free (*(char **)old);
-          memcpy (old, &str, sizeof (char*)); // size of ptr
-        }
-      // ascii (TV): imports and pre-r2007 decoded drawings
-      else if (f->is_string && !(dwg && IS_FROM_TU_DWG (dwg)))
-        {
-          // FIXME: TF size calc is probably wrong
-          size_t len = strlen (*(char**)value);
-          char *str = (char *)malloc (len + 1);
-          memcpy (str, *(char**)value, len + 1);
-          // we copy just the pointer, not the string
-          free (*(char **)old);
-          memcpy (old, &str, sizeof (char*)); // size of ptr
-        }
-      // or wide (TU): decoded r2007+ drawings only
-      else if (strNE (f->type, "TF") && (f->is_string && dwg
-                                         && IS_FROM_TU_DWG (dwg)))
-        {
-          BITCODE_TU wstr;
-          if (is_utf8)
-            wstr = bit_utf8_to_TU (*(char **)value, 0);
-          else // source is already TU
-            {
-#ifdef HAVE_NATIVE_WCHAR2
-              wstr = (BITCODE_TU)malloc (2 * (wcslen (*(wchar_t **)value) + 1));
-              wcscpy ((wchar_t *)wstr, *(wchar_t **)value);
-#else
-              int length = 0;
-              for (; (*(BITCODE_TU*)value)[length]; length++)
-                ;
-              length++;
-              wstr = (BITCODE_TU)malloc ((2 * length) + 1);
-              memcpy (wstr, value, length * 2);
-#endif
-            }
-          free (*(char **)old);
-          memcpy (old, &wstr, sizeof (char*)); // size of ptr
+          const char *u8 = *(const char *const *)value;
+          str = u8 ? bit_utf8_to_T (u8) : NULL;
         }
       else
-        memcpy (old, value, sizeof (char*));
+        str = bit_dup_T (*(const BITCODE_T *)value);
+      free (*(BITCODE_T *)old);
+      // we copy just the pointer to the new string
+      memcpy (old, &str, sizeof (BITCODE_T));
     }
+  // TF, vectors: just the pointer
+  else if (f->is_malloc)
+    memcpy (old, value, sizeof (char *));
   else
     memcpy (old, value, f->size);
 }
@@ -70093,17 +70014,6 @@ dwg_dynapi_entity_set_value (void *restrict _obj, const char *restrict name,
     {
       void *old;
       const Dwg_DYNAPI_field *f = dwg_dynapi_entity_field (name, fieldname);
-      const Dwg_Data *dwg
-        = obj ? obj->parent
-              : ((Dwg_Object_UNKNOWN_OBJ *)_obj)->parent->dwg;
-      // but there are some fixed-length malloced strings preR13
-      static const Dwg_DYNAPI_field r11_fixed_strings[] = {
-          { "font_file", "TFv", 64, OFF (struct _dwg_object_STYLE, font_file), 1,1,1, 3 },
-          { "bigfont_file", "TFv", 64, OFF (struct _dwg_object_STYLE, bigfont_file), 1,1,1, 4 },
-          { "description", "TFv", 48, OFF (struct _dwg_object_LTYPE, description), 1,1,1, 3 },
-          // STYLE has no description, and LTYPE no font_file's
-          { 0 }
-        };
 
       if (!f)
         {
@@ -70111,21 +70021,8 @@ dwg_dynapi_entity_set_value (void *restrict _obj, const char *restrict name,
           LOG_ERROR ("%s: Invalid %s field %s", __FUNCTION__, name, fieldname);
           return false;
         }
-      if (obj && f->is_string && dwg->header.from_version < R_13b1 &&
-          (obj->fixedtype == DWG_TYPE_STYLE || obj->fixedtype == DWG_TYPE_LTYPE))
-        {
-          //find_name (fieldname, r11_fixed_strings))
-          for (Dwg_DYNAPI_field* f11 = (Dwg_DYNAPI_field*)&r11_fixed_strings[0]; f11->name; f11++)
-            {
-              if (strEQ (fieldname, f11->name))
-                {
-                  f = f11;
-                  break;
-                }
-            }
-        }
       old = &((char*)_obj)[f->offset];
-      dynapi_set_helper (old, f, dwg, value, is_utf8);
+      dynapi_set_helper (old, f, value, is_utf8);
       return true;
     }
   }
@@ -70148,37 +70045,9 @@ dwg_dynapi_header_set_value (Dwg_Data *restrict dwg,
     if (f)
       {
         void *old;
-        // there are no malloc'd fields in the HEADER, so no need to free().
         const Dwg_Header_Variables *const _obj = &dwg->header_vars;
-        // but there are several fixed-length malloced strings preR13
-        static const Dwg_DYNAPI_field r11_fixed_strings[] = {
-          { "MENU", "TFv", 16, OFF (struct _dwg_header_variables, MENU), 1,1,1, 1 },
-          { "DIMBLK_T", "TFv", 33, OFF (struct _dwg_header_variables, DIMBLK_T), 1,1,1, 1 },
-          { "DIMBLK1_T", "TFv", 33, OFF (struct _dwg_header_variables, DIMBLK1_T), 1,1,1, 1 },
-          { "DIMBLK2_T", "TFv", 33, OFF (struct _dwg_header_variables, DIMBLK2_T), 1,1,1, 1 },
-          { "DIMPOST", "TFv", 16, OFF (struct _dwg_header_variables, DIMPOST), 1,1,1, 1 },
-          { "DIMAPOST", "TFv", 16, OFF (struct _dwg_header_variables, DIMAPOST), 1,1,1, 1 },
-          { "unknown_string", "TFv", 33, OFF (struct _dwg_header_variables, unknown_string), 1,1,1, 1 },
-          { "unit1_name", "TFv", 32, OFF (struct _dwg_header_variables, unit1_name), 1,1,1, 1 },
-          { "unit2_name", "TFv", 32, OFF (struct _dwg_header_variables, unit2_name), 1,1,1, 1 },
-          { "unit3_name", "TFv", 32, OFF (struct _dwg_header_variables, unit3_name), 1,1,1, 1 },
-          { "unit4_name", "TFv", 32, OFF (struct _dwg_header_variables, unit4_name), 1,1,1, 1 },
-          { 0 }
-        };
-        if (f->is_string && dwg->header.from_version < R_13b1)
-          {
-            //find_name (fieldname, r11_fixed_strings))
-            for (Dwg_DYNAPI_field* f11 = (Dwg_DYNAPI_field*)&r11_fixed_strings[0]; f11->name; f11++)
-              {
-                if (strEQ (fieldname, f11->name))
-                  {
-                    f = f11;
-                    break;
-                  }
-              }
-          }
         old = &((char*)_obj)[f->offset];
-        dynapi_set_helper (old, f, dwg, value, is_utf8);
+        dynapi_set_helper (old, f, value, is_utf8);
 
         // Set also FLAGS
         if (strEQc (fieldname, "CELWEIGHT"))
@@ -70282,7 +70151,7 @@ dwg_dynapi_common_set_value (void *restrict _obj,
         memcpy ((char *)old + off, value, size);
       }
     else
-      dynapi_set_helper (old, f, dwg, value, is_utf8);
+      dynapi_set_helper (old, f, value, is_utf8);
 
     if (dwg && obj->supertype == DWG_SUPERTYPE_ENTITY && strEQc (fieldname, "ltype"))
       { // set also isbylayerlt and ltype_flags
@@ -70368,7 +70237,7 @@ dwg_dynapi_subclass_set_value (Dwg_Data *restrict dwg,
     }
   old = &((char*)ptr)[f->offset];
   if (f->is_string)
-    dynapi_set_helper (old, f, dwg, value, is_utf8);
+    dynapi_set_helper (old, f, value, is_utf8);
   else
     memcpy (old, value, f->size);
   return true;
@@ -70390,7 +70259,7 @@ dwg_dynapi_field_get_value (const void *restrict ptr,
 
 // can do arbitrary structs, like subclasses
 EXPORT bool
-dwg_dynapi_field_set_value (const Dwg_Data *restrict dwg, /* only needed if unicode strings */
+dwg_dynapi_field_set_value (const Dwg_Data *restrict dwg, /* unused */
                             void *restrict ptr,
                             const Dwg_DYNAPI_field *restrict field,
                             const void *restrict value,
@@ -70402,7 +70271,7 @@ dwg_dynapi_field_set_value (const Dwg_Data *restrict dwg, /* only needed if unic
     return false;
 #endif
   off = &((char*)ptr)[field->offset];
-  dynapi_set_helper (off, field, dwg, value, is_utf8);
+  dynapi_set_helper (off, field, value, is_utf8);
   return true;
 }
 
@@ -70413,7 +70282,6 @@ dwg_dynapi_handle_name (const Dwg_Data *restrict dwg,
                         Dwg_Object_Ref *restrict hdl,
                         int *alloced)
 {
-  const bool is_tu = IS_FROM_TU_DWG (dwg);
   Dwg_Object *obj;
   *alloced = 0;
 #ifndef HAVE_NONNULL
@@ -70428,19 +70296,15 @@ dwg_dynapi_handle_name (const Dwg_Data *restrict dwg,
     const Dwg_DYNAPI_field *f = dwg_dynapi_entity_field (obj->name, "name");
     // just some random type is enough.
     Dwg_Object_STYLE *_obj = obj->tio.object->tio.STYLE;
+    BITCODE_T s;
+    char *utf8;
 
     if (!f || !f->is_string)
       return NULL;
-    if (is_tu && strNE (f->type, "TF")) /* not TF */
-      {
-        BITCODE_TU wstr = *(BITCODE_TU *)((char *)_obj + f->offset);
-        *alloced = 1;
-        return bit_convert_TU (wstr);
-      }
-    else
-      {
-        return *(char **)((char *)_obj + f->offset);
-      }
+    s = *(BITCODE_T *)((char *)_obj + f->offset);
+    utf8 = bit_T_to_utf8 (s);
+    *alloced = utf8 && utf8 != s->str;
+    return utf8;
   }
 }
 
