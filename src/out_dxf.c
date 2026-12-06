@@ -65,8 +65,7 @@ static int dxf_common_entity_handle_data (Bit_Chain *restrict dat,
 static int dwg_dxf_object (Bit_Chain *restrict dat,
                            const Dwg_Object *restrict obj, int *restrict);
 static int dxf_r12_entity_ok (const Dwg_Object *restrict obj);
-static BITCODE_RLL dxf_r12_handles_init (const Bit_Chain *restrict dat,
-                                         Dwg_Data *restrict dwg);
+static BITCODE_RLL dxf_r12_handles_init (Dwg_Data *restrict dwg);
 static int dxf_r12_in_pspace (const Dwg_Object *restrict obj);
 static void dxf_r12_mview_eed (Bit_Chain *restrict dat,
                                const Dwg_Object *restrict obj);
@@ -2324,6 +2323,7 @@ dxf_old_names_init (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       for (i = 0; i < dwg->num_objects; i++)
         {
           const Dwg_Object *obj = &dwg->object[i];
+          BITCODE_T tname;
           char *name;
           if (obj->supertype != DWG_SUPERTYPE_OBJECT
               || !dxf_is_symbol_table_record (obj) || !obj->tio.object
@@ -2331,9 +2331,9 @@ dxf_old_names_init (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               || !obj->tio.object->tio.APPID->name)
             continue;
           // all table records start with COMMON_TABLE_FIELDS
-          name = obj->tio.object->tio.APPID->name;
-          if (IS_FROM_TU (dat))
-            name = bit_convert_TU ((BITCODE_TU)name);
+          tname = obj->tio.object->tio.APPID->name;
+          // as dxf_cvt_tablerecord looks it up
+          name = dxf_T_to_text (dat, tname);
           if (name && *name && !dxf_old_name_lookup (obj->fixedtype, name))
             {
               int fits = 0;
@@ -2349,8 +2349,7 @@ dxf_old_names_init (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               if (pass == 1 || fits)
                 (void)dxf_old_name_assign (dat, obj->fixedtype, name);
             }
-          if (IS_FROM_TU (dat))
-            free (name);
+          bit_free_T_utf8 (name, tname);
         }
     }
 }
@@ -4455,7 +4454,7 @@ dxf_r12_entity_ok (const Dwg_Object *restrict obj)
 static BITCODE_RLL r12_next_handle = 0;
 
 static BITCODE_RLL
-dxf_r12_bound (const Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+dxf_r12_bound (const Dwg_Object *restrict obj)
 {
   switch (obj->fixedtype)
     {
@@ -4465,8 +4464,7 @@ dxf_r12_bound (const Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
         size_t len;
         if (!m->text)
           return 0;
-        len = IS_FROM_TU (dat) ? bit_wcs2len ((BITCODE_TU)m->text)
-                               : strlen (m->text);
+        len = m->text->len;
         // at most one line per 2 chars (\P), plus the wrapped parts
         return (BITCODE_RLL)(len / 2 + len / 125 + 2);
       }
@@ -4490,7 +4488,7 @@ dxf_r12_bound (const Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
 }
 
 static BITCODE_RLL
-dxf_r12_handles_init (const Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
+dxf_r12_handles_init (Dwg_Data *restrict dwg)
 {
   BITCODE_RLL max = 0, extra = 0;
   BITCODE_BL i;
@@ -4500,7 +4498,7 @@ dxf_r12_handles_init (const Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       if (o->handle.value > max)
         max = o->handle.value;
       if (o->supertype == DWG_SUPERTYPE_ENTITY && o->tio.entity)
-        extra += dxf_r12_bound (dat, o);
+        extra += dxf_r12_bound (o);
     }
   if (dwg->header_vars.HANDSEED
       && dwg->header_vars.HANDSEED->absolute_ref > max)
@@ -4761,12 +4759,11 @@ dxf_r12_MTEXT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
 
   if (!_obj->text)
     return 0;
-  text = IS_FROM_TU (dat) ? bit_convert_TU ((BITCODE_TU)_obj->text)
-                          : strdup (_obj->text);
+  text = bit_T_to_utf8 (_obj->text);
   if (!text)
     return DWG_ERR_OUTOFMEM;
   num = dxf_r12_mtext_lines (text, &lines);
-  free (text);
+  bit_free_T_utf8 (text, _obj->text);
   len = sqrt (xx * xx + xy * xy);
   if (len < 1e-12)
     {
@@ -4795,15 +4792,10 @@ dxf_r12_MTEXT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
       const double py = _obj->ins_pt.y - xx * off;
       if (lines[i] && *lines[i])
         {
-          BITCODE_TU wstr = bit_utf8_to_TU (lines[i], 0);
           dxf_r12_record (dat, obj, "TEXT");
           dxf_r12_point (dat, px, py, _obj->ins_pt.z, 10);
           VALUE_RD (h, 40);
-          if (wstr)
-            {
-              VALUE_TU (wstr, 1);
-              free (wstr);
-            }
+          VALUE_TEXT_U8 (lines[i], 1);
           if (fabs (rot) > 1e-9)
             VALUE_RD (rot, 50);
           if (style && style->fixedtype == DWG_TYPE_STYLE)
@@ -6083,7 +6075,7 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                      : 0;
   if (dat->version < R_13b1 && dat->from_version >= R_13b1)
     {
-      const BITCODE_RLL seed = dxf_r12_handles_init (dat, dwg);
+      const BITCODE_RLL seed = dxf_r12_handles_init (dwg);
       dwg->header_vars.HANDLING = 1;
       if (dwg->header_vars.HANDSEED)
         dwg->header_vars.HANDSEED->absolute_ref
