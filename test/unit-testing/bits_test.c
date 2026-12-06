@@ -2332,6 +2332,7 @@ bit_write_T_acad_tests (void)
   static const DWGCHAR empty[] = { 0 };
   static const DWGCHAR scale[] = { 'S', 'c', 'a', 'l', 'e', 0 };
   Bit_Chain dat;
+  BITCODE_T s;
   BITCODE_TU back;
   BITCODE_BS len;
   unsigned i = 0;
@@ -2339,7 +2340,9 @@ bit_write_T_acad_tests (void)
   bitprepare (&dat, 32);
   dat.from_version = R_2018;
   dat.version = R_2000;
-  bit_write_T (&dat, (BITCODE_T)empty);
+  s = bit_TU_to_T ((BITCODE_TU)empty);
+  bit_write_T (&dat, s);
+  free (s);
   if (bit_position (&dat) == 2) // BS 0
     ok ("bit_write_T: an empty r2018 string in r2000 is the length 0");
   else
