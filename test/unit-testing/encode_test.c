@@ -2468,10 +2468,9 @@ older_release_count (Dwg_Data *dwg, older_counts *c)
                                   : NULL;
             if (mat && mat->fixedtype == DWG_TYPE_MATERIAL)
               c->layer_mat++;
-            if (layer->name
-                && (dwg->header.version >= R_2007
-                        ? ((BITCODE_TU)(void *)layer->name)[0] == '*'
-                        : layer->name[0] == '*'))
+            if (!bit_empty_T (layer->name)
+                && (T_IS_TU (layer->name) ? T_TU (layer->name)[0] == '*'
+                                          : layer->name->str[0] == '*'))
               c->layer_star++;
           }
           break;
@@ -2508,13 +2507,19 @@ older_release_classes (const Dwg_Data *acad, const Dwg_Data *ours, char *msg,
           const Dwg_Class *a = &acad->dwg_class[j];
           if (!k->dxfname || !a->dxfname || strNE (k->dxfname, a->dxfname))
             continue;
-          if (!k->appname || !k->cppname || strNE (k->appname, a->appname)
-              || strNE (k->cppname, a->cppname))
+          if (!k->appname || !k->cppname
+              || !bit_eq_T_T (k->appname, a->appname)
+              || !bit_eq_T_T (k->cppname, a->cppname))
             {
               if (!bad++)
-                snprintf (msg, msgsize, "%s: \"%s\" \"%s\"", k->dxfname,
-                          k->appname ? k->appname : "",
-                          k->cppname ? k->cppname : "");
+                {
+                  char *app = bit_T_to_utf8 (k->appname);
+                  char *cpp = bit_T_to_utf8 (k->cppname);
+                  snprintf (msg, msgsize, "%s: \"%s\" \"%s\"", k->dxfname,
+                            app ? app : "", cpp ? cpp : "");
+                  bit_free_T_utf8 (app, k->appname);
+                  bit_free_T_utf8 (cpp, k->cppname);
+                }
             }
           break;
         }
@@ -2615,10 +2620,11 @@ older_release_test (void)
           /* TV strings from the r2018 TU strings. AutoCAD keeps the
              FINGERPRINTGUID; the VERSIONGUID can change with each save. */
           char msg[200];
-          const char *fg = ours.header_vars.FINGERPRINTGUID;
-          const char *vg = ours.header_vars.VERSIONGUID;
-          if (fg && vg && acad.header_vars.FINGERPRINTGUID
-              && strEQ (fg, acad.header_vars.FINGERPRINTGUID)
+          const char *fg = T_STR (ours.header_vars.FINGERPRINTGUID);
+          const char *vg = T_STR (ours.header_vars.VERSIONGUID);
+          if (fg && vg
+              && bit_eq_T_T (ours.header_vars.FINGERPRINTGUID,
+                             acad.header_vars.FINGERPRINTGUID)
               && strlen (vg) == 38 && vg[0] == '{' && vg[37] == '}')
             ok ("older release %s: FINGERPRINTGUID and VERSIONGUID", v);
           else
