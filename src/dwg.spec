@@ -748,7 +748,7 @@ DWG_ENTITY (BLOCK)
       SINCE (R_10) {
         VALUE_RD (base_z, 30);
       }
-      if (_hdr && bit_empty_T (dat, _obj->name)) {
+      if (_hdr && bit_empty_T (_obj->name)) {
         VALUE_T (_hdr->name, 3);
       } else {
         BLOCK_NAME (name, 3);
@@ -3705,9 +3705,7 @@ DWG_TABLE (STYLE)
     // empty one).
     if (dat->from_version >= R_13b1)
       {
-        char *_f = IS_FROM_TU (dat)
-                       ? bit_convert_TU ((BITCODE_TU)_obj->font_file)
-                       : _obj->font_file;
+        char *_f = bit_T_to_utf8 (_obj->font_file);
         const size_t _l = _f ? strlen (_f) : 0;
         char _ext[5] = { 0 };
         if (_l >= 4)
@@ -3721,8 +3719,7 @@ DWG_TABLE (STYLE)
           VALUE_TFF ("txt", 3)
         else
           FIELD_TFv (font_file, 64, 3);
-        if (IS_FROM_TU (dat))
-          free (_f);
+        bit_free_T_utf8 (_f, _obj->font_file);
       }
     else
 #endif
@@ -6330,25 +6327,22 @@ DWG_OBJECT (PROXY_OBJECT)
 #if defined(IS_DECODER)
     {
       BITCODE_TV cn = bit_read_TV (dat);
-      LOG_TRACE ("classname: \"%s\" [TV 0]\n", cn ? (char *)cn : "");
+      LOG_TRACE ("classname: \"%s\" [TV 0]\n", cn ? cn->str : "");
       free (cn);
     }
 #elif defined(IS_ENCODER)
     {
-      char cn[512];
-      char *cpp = NULL;
+      char cn[512] = "cn:";
       if (_obj->class_id >= 500
           && _obj->class_id - 500 < (BITCODE_BL)dwg->num_classes)
         {
           const Dwg_Class *klass = &dwg->dwg_class[_obj->class_id - 500];
-          if (klass->cppname)
-            cpp = dwg->header.from_version >= R_2007
-                      ? bit_convert_TU ((BITCODE_TU)klass->cppname)
-                      : strdup (klass->cppname);
+          char *cpp = bit_T_to_utf8 (klass->cppname);
+          if (cpp)
+            snprintf (cn, sizeof (cn), "cn:%s", cpp);
+          bit_free_T_utf8 (cpp, klass->cppname);
         }
-      snprintf (cn, sizeof (cn), "cn:%s", cpp ? cpp : "");
-      free (cpp);
-      bit_write_TV (dat, (BITCODE_TV)cn);
+      bit_write_TV_cstr (dat, cn);
       LOG_TRACE ("classname: \"%s\" [TV 0]\n", cn);
     }
 #endif
