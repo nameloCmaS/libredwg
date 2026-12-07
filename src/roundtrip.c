@@ -11,7 +11,7 @@
 /*****************************************************************************/
 
 /*
- * upconvert.c: when AutoCAD saves a drawing to an older release, it keeps
+ * roundtrip.c: when AutoCAD saves a drawing to an older release, it keeps
  * the data the older release has no fields for as round-trip data: EED,
  * the XRECORDs of the ACAD_XREC_ROUNDTRIP extension dictionary entries and
  * the named dictionaries of the header variables. AutoCAD restores the

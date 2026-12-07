@@ -206,7 +206,7 @@ int decode_preR13_entities (BITCODE_RL start, BITCODE_RL end,
                             Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
                             const EntitySectionIndexR11 entity_section_index);
 
-/* from upconvert.c */
+/* from roundtrip.c */
 void dwg_upconvert (Dwg_Data *restrict dwg);
 
 /* from dwg.c */
