@@ -30971,8 +30971,9 @@ dwg_add_XRECORD_string (Dwg_Object_XRECORD *restrict _obj, const short dxf,
       = (dwg && dwg->header.version < R_2007) ? dwg->header.codepage : 30;
   rbuf->value.str.is_tu = 0;
   rbuf->value.str.size = len;
-  rbuf->value.str.u.data = (char *)malloc (len);
+  rbuf->value.str.u.data = (char *)malloc (len + 1);
   memcpy (rbuf->value.str.u.data, str, len); // utf-8 or single-byte
+  rbuf->value.str.u.data[len] = '\0';
   _obj->xdata_size += 4 + len;
   return _obj;
 }
