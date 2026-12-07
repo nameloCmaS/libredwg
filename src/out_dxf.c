@@ -6057,6 +6057,7 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       if (error >= DWG_ERR_CRITICAL)
         return error;
     }
+  dwg_downconvert_roundtrip (dwg, true);
   // The text of a DXF before r2007 is in the codepage of the drawing, the
   // $DWGCODEPAGE: the strings are converted to it.
   dat->codepage = dwg->header.codepage;

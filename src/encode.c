@@ -3248,6 +3248,7 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
             dwg_downgrade_entity_material (dwg, i);
         }
     }
+  dwg_downconvert_roundtrip (dwg, false);
 
   // pre-R13 has no LWPOLYLINE
   if (dwg->header.from_version >= R_13b1 && dwg->header.version < R_13b1)
