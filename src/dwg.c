@@ -500,6 +500,7 @@ dwg_read_file (const char *restrict filename, Dwg_Data *restrict dwg)
   bit_chain.fh = fp;
 
   dwg_fixup_viewport_ids (dwg);
+  dwg_upconvert (dwg);
   error |= dat_unmap_file (&bit_chain);
   return error;
 }
@@ -654,6 +655,7 @@ ENDSEC
       return error;
     }
 
+  dwg_upconvert (dwg);
   // TODO: does dwg hold any char* pointers to the dat or are they all copied?
   dat_unmap_file (&dat);
   return 0;

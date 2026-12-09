@@ -1757,51 +1757,107 @@ downconvert_LWPOLYLINE (Dwg_Data *restrict dwg)
   return error;
 }
 
-/* R13-R2000 DWGs only have the entity chain, not the BLOCK_HEADER.entities
-   list which the pre-R13 DXF output walks. Build it from the chain, without
-   the sub-entities (VERTEX, ATTRIB) and SEQEND. */
+/* Append the entities of a chain from first to last to a list, the
+   sub-entities (VERTEX, ATTRIB) and SEQEND only with subents. */
+static int
+chain_to_list (Dwg_Data *restrict dwg, const BITCODE_H first,
+               const BITCODE_H last, const bool subents, const BITCODE_RC code,
+               BITCODE_BL *restrict num, BITCODE_H **restrict list)
+{
+  Dwg_Object *o;
+  BITCODE_BL steps = 0;
+  if (*num || *list || !first || !last || !last->absolute_ref)
+    return 0;
+  o = dwg_ref_object (dwg, first);
+  while (o && o->supertype == DWG_SUPERTYPE_ENTITY && o->tio.entity
+         && steps++ <= dwg->num_objects)
+    {
+      if (subents
+          || (o->fixedtype != DWG_TYPE_SEQEND
+              && !is_attrib_vertex (o->fixedtype)))
+        {
+          BITCODE_H *tmp
+              = (BITCODE_H *)realloc (*list, (*num + 1) * sizeof (BITCODE_H));
+          if (!tmp)
+            return DWG_ERR_OUTOFMEM;
+          *list = tmp;
+          (*list)[*num] = dwg_add_handleref (dwg, code, o->handle.value, NULL);
+          (*list)[(*num)++]->obj = o;
+        }
+      if (o->handle.value == last->absolute_ref)
+        break;
+      // not dwg_next_entity: the version may already be the output's
+      if (!o->tio.entity->nolinks && o->tio.entity->next_entity
+          && o->tio.entity->next_entity->absolute_ref)
+        o = dwg_ref_object_silent (dwg, o->tio.entity->next_entity);
+      else
+        do
+          o = dwg_next_object (o);
+        while (o && o->supertype != DWG_SUPERTYPE_ENTITY);
+    }
+  return 0;
+}
+
+/* R13-R2000 DWGs only have the entity chains, not the owned entities lists
+   (BLOCK_HEADER.entities, POLYLINE.vertex, INSERT.attribs) which the pre-R13
+   DXF and the R2004+ output walk. Build them from the chains. */
 int
 fill_owned_entities (Dwg_Data *restrict dwg)
 {
-  /* dwg_next_entity follows the chain only with the version of the source */
-  const Dwg_Version_Type version = dwg->header.version;
-  dwg->header.version = dwg->header.from_version;
-  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
+  int error = 0;
+  for (BITCODE_BL i = 0; i < dwg->num_objects && error < DWG_ERR_CRITICAL; i++)
     {
       Dwg_Object *obj = &dwg->object[i];
-      Dwg_Object_BLOCK_HEADER *hdr;
-      Dwg_Object *o;
-      BITCODE_BL steps = 0;
-      if (obj->fixedtype != DWG_TYPE_BLOCK_HEADER || !obj->tio.object
-          || !(hdr = obj->tio.object->tio.BLOCK_HEADER) || hdr->num_owned
-          || hdr->entities || !hdr->first_entity || !hdr->last_entity
-          || !hdr->last_entity->absolute_ref)
-        continue;
-      o = dwg_ref_object (dwg, hdr->first_entity);
-      while (o && o->supertype == DWG_SUPERTYPE_ENTITY && o->tio.entity
-             && steps++ <= dwg->num_objects)
+      if (obj->fixedtype == DWG_TYPE_BLOCK_HEADER)
         {
-          if (!is_attrib_vertex (o->fixedtype)
-              && o->fixedtype != DWG_TYPE_SEQEND)
-            {
-              BITCODE_H *tmp = (BITCODE_H *)realloc (
-                  hdr->entities, (hdr->num_owned + 1) * sizeof (BITCODE_H));
-              if (!tmp)
-                {
-                  dwg->header.version = version;
-                  return DWG_ERR_OUTOFMEM;
-                }
-              hdr->entities = tmp;
-              hdr->entities[hdr->num_owned++]
-                  = dwg_add_handleref (dwg, 4, o->handle.value, NULL);
-            }
-          if (o->handle.value == hdr->last_entity->absolute_ref)
-            break;
-          o = dwg_next_entity (o);
+          Dwg_Object_BLOCK_HEADER *hdr;
+          if (obj->tio.object && (hdr = obj->tio.object->tio.BLOCK_HEADER))
+            error |= chain_to_list (dwg, hdr->first_entity, hdr->last_entity,
+                                    false, 3, &hdr->num_owned, &hdr->entities);
+          continue;
+        }
+      if (obj->supertype != DWG_SUPERTYPE_ENTITY || !obj->tio.entity)
+        continue;
+      switch (obj->fixedtype)
+        {
+        case DWG_TYPE_POLYLINE_2D:
+        case DWG_TYPE_POLYLINE_3D:
+        case DWG_TYPE_POLYLINE_PFACE:
+        case DWG_TYPE_POLYLINE_MESH:
+          {
+            /* all start with COMMON_ENTITY_POLYLINE */
+            Dwg_Entity_POLYLINE_2D *pl = obj->tio.entity->tio.POLYLINE_2D;
+            const BITCODE_RC code
+                = obj->fixedtype == DWG_TYPE_POLYLINE_2D
+                          || obj->fixedtype == DWG_TYPE_POLYLINE_3D
+                      ? 3
+                      : 4;
+            if (pl)
+              error |= chain_to_list (dwg, pl->first_vertex, pl->last_vertex,
+                                      true, code, &pl->num_owned, &pl->vertex);
+          }
+          break;
+        case DWG_TYPE_INSERT:
+          {
+            Dwg_Entity_INSERT *in = obj->tio.entity->tio.INSERT;
+            if (in && in->has_attribs)
+              error |= chain_to_list (dwg, in->first_attrib, in->last_attrib,
+                                      true, 4, &in->num_owned, &in->attribs);
+          }
+          break;
+        case DWG_TYPE_MINSERT:
+          {
+            Dwg_Entity_MINSERT *in = obj->tio.entity->tio.MINSERT;
+            if (in && in->has_attribs)
+              error |= chain_to_list (dwg, in->first_attrib, in->last_attrib,
+                                      true, 4, &in->num_owned, &in->attribs);
+          }
+          break;
+        default:
+          break;
         }
     }
-  dwg->header.version = version;
-  return 0;
+  return error;
 }
 
 /* Public add API, see dwg_add_TEXT() in dwg_api.h. The layout of

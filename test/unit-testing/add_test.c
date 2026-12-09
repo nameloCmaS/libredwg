@@ -6503,6 +6503,256 @@ test_repeat_dxf (Dwg_Version_Type version, int minimal)
   return numfailed ();
 }
 
+typedef struct
+{
+  BITCODE_RLL dimstyle, mtext, line, viewport, layout, material, visualstyle;
+} Rt_Handles;
+
+static const BITCODE_BD rt_heights[] = { 3.0, 2.0 };
+
+/* An R2018 drawing with the fields older releases keep as round-trip data,
+   not at AutoCAD's defaults. */
+static Dwg_Data *
+rt_document (Rt_Handles *restrict h)
+{
+  const dwg_point_3d a = { 0.0, 0.0, 0.0 }, b = { 1.0, 1.0, 0.0 };
+  Dwg_Data *dwg = dwg_new_Document (R_2018, 0, 0);
+  Dwg_Object_BLOCK_HEADER *mspace;
+  Dwg_Object_DIMSTYLE *ds;
+  Dwg_Entity_MTEXT *mtext;
+  Dwg_Entity_LINE *line;
+  Dwg_Entity_VIEWPORT *vp;
+  Dwg_Object *obj;
+  Dwg_Object_Entity *ent;
+  int error;
+
+  if (!dwg)
+    return NULL;
+  dwg->header_vars.DIMFXL = 2.5;
+  dwg->header_vars.DIMJOGANG = 0.5;
+  dwg->header_vars.DIMTFILL = 1;
+  ds = dwg_add_DIMSTYLE (dwg, "Standard");
+  if (ds)
+    {
+      ds->DIMFXL = 2.5;
+      ds->DIMJOGANG = 0.5;
+      ds->DIMTFILL = 1;
+      h->dimstyle = dwg_obj_generic_handlevalue (ds);
+    }
+  // the material and visual style handles are kept as they are
+  obj = first_object (dwg, DWG_TYPE_LAYER);
+  h->material = obj ? obj->handle.value : 0;
+  obj = first_object (dwg, DWG_TYPE_LTYPE);
+  h->visualstyle = obj ? obj->handle.value : 0;
+
+  mspace = dwg_model_space_object (dwg)->tio.object->tio.BLOCK_HEADER;
+  mtext = dwg_add_MTEXT (mspace, &a, 10.0, "text");
+  if (mtext)
+    {
+      mtext->is_not_annotative = 1;
+      mtext->column_type = 2;
+      mtext->column_width = 4.0;
+      mtext->gutter = 0.5;
+      mtext->num_column_heights = 2;
+      mtext->column_heights = (BITCODE_BD *)malloc (sizeof (rt_heights));
+      if (mtext->column_heights)
+        memcpy (mtext->column_heights, rt_heights, sizeof (rt_heights));
+      else
+        mtext->num_column_heights = 0;
+      h->mtext = dwg_obj_generic_handlevalue (mtext);
+    }
+  line = dwg_add_LINE (mspace, &a, &b);
+  obj = line ? dwg_obj_generic_to_object (line, &error) : NULL;
+  if (obj)
+    {
+      ent = obj->tio.entity;
+      h->line = obj->handle.value;
+      ent->color.index = 5;
+      ent->color.flag = 0x80;
+      ent->color.rgb = 0xc2123456;
+      ent->color.method = (Dwg_Color_Method)0xc2;
+      ent->material_flags = 3;
+      ent->material = dwg_add_handleref (dwg, 5, h->material, NULL);
+      ent->has_full_visualstyle = 1;
+      ent->full_visualstyle = dwg_add_handleref (dwg, 5, h->visualstyle, NULL);
+    }
+  obj = dwg_paper_space_object (dwg);
+  vp = obj ? dwg_add_VIEWPORT (obj->tio.object->tio.BLOCK_HEADER, "") : NULL;
+  if (vp)
+    {
+      vp->shadeplot_mode = 2;
+      vp->grid_major = 7;
+      vp->use_default_lights = 0;
+      vp->default_lighting_type = 1;
+      vp->brightness = 0.25;
+      vp->contrast = 0.75;
+      h->viewport = dwg_obj_generic_handlevalue (vp);
+    }
+  obj = first_object (dwg, DWG_TYPE_LAYOUT);
+  if (obj)
+    {
+      Dwg_Object_PLOTSETTINGS *ps = &obj->tio.object->tio.LAYOUT->plotsettings;
+      ps->shadeplot_type = 2;
+      ps->shadeplot_reslevel = 3;
+      ps->shadeplot_customdpi = 400;
+      h->layout = obj->handle.value;
+    }
+  return dwg;
+}
+
+static Dwg_Object *
+rt_object (Dwg_Data *restrict dwg, const BITCODE_RLL handle,
+           const Dwg_Object_Type type)
+{
+  Dwg_Object *obj = handle ? dwg_resolve_handle (dwg, handle) : NULL;
+  return obj && obj->fixedtype == type ? obj : NULL;
+}
+
+/* Check the fields read back from the round-trip data of the version. */
+static void
+rt_check (Dwg_Data *restrict dwg, const Rt_Handles *restrict h,
+          const Dwg_Version_Type version, const bool dxf, const char *what)
+{
+  Dwg_Object *obj;
+  if (dwg->header_vars.DIMFXL != 2.5 || dwg->header_vars.DIMJOGANG != 0.5
+      || dwg->header_vars.DIMTFILL != 1)
+    fail ("roundtrip %s: header DIMFXL %g DIMJOGANG %g DIMTFILL %d", what,
+          dwg->header_vars.DIMFXL, dwg->header_vars.DIMJOGANG,
+          (int)dwg->header_vars.DIMTFILL);
+  obj = rt_object (dwg, h->dimstyle, DWG_TYPE_DIMSTYLE);
+  if (!obj)
+    fail ("roundtrip %s: no DIMSTYLE", what);
+  else
+    {
+      Dwg_Object_DIMSTYLE *ds = obj->tio.object->tio.DIMSTYLE;
+      if (ds->DIMFXL != 2.5 || ds->DIMJOGANG != 0.5 || ds->DIMTFILL != 1)
+        fail ("roundtrip %s: DIMSTYLE DIMFXL %g DIMJOGANG %g DIMTFILL %d",
+              what, ds->DIMFXL, ds->DIMJOGANG, (int)ds->DIMTFILL);
+    }
+  obj = rt_object (dwg, h->mtext, DWG_TYPE_MTEXT);
+  if (!obj)
+    fail ("roundtrip %s: no MTEXT", what);
+  else
+    {
+      Dwg_Entity_MTEXT *mt = obj->tio.entity->tio.MTEXT;
+      if (mt->column_type != 2 || mt->column_width != 4.0 || mt->gutter != 0.5
+          || mt->num_column_heights != 2 || !mt->column_heights
+          || mt->column_heights[0] != rt_heights[0]
+          || mt->column_heights[1] != rt_heights[1])
+        fail ("roundtrip %s: MTEXT columns type %d width %g gutter %g "
+              "heights %u",
+              what, (int)mt->column_type, mt->column_width, mt->gutter,
+              (unsigned)mt->num_column_heights);
+    }
+  obj = rt_object (dwg, h->layout, DWG_TYPE_LAYOUT);
+  if (!obj)
+    fail ("roundtrip %s: no LAYOUT", what);
+  else
+    {
+      Dwg_Object_PLOTSETTINGS *ps = &obj->tio.object->tio.LAYOUT->plotsettings;
+      if (ps->shadeplot_type != 2 || ps->shadeplot_reslevel != 3
+          || ps->shadeplot_customdpi != 400)
+        fail ("roundtrip %s: LAYOUT shadeplot %d %d %d", what,
+              (int)ps->shadeplot_type, (int)ps->shadeplot_reslevel,
+              (int)ps->shadeplot_customdpi);
+    }
+  obj = rt_object (dwg, h->viewport, DWG_TYPE_VIEWPORT);
+  if (!obj)
+    fail ("roundtrip %s: no VIEWPORT", what);
+  else
+    {
+      Dwg_Entity_VIEWPORT *vp = obj->tio.entity->tio.VIEWPORT;
+      if (vp->shadeplot_mode != 2)
+        fail ("roundtrip %s: VIEWPORT shadeplot %d", what,
+              (int)vp->shadeplot_mode);
+      // AutoCAD's DXF has no more
+      if (!dxf
+          && (vp->grid_major != 7 || vp->use_default_lights
+              || vp->default_lighting_type != 1 || vp->brightness != 0.25
+              || vp->contrast != 0.75))
+        fail ("roundtrip %s: VIEWPORT grid %d lights %d %d brightness %g "
+              "contrast %g",
+              what, (int)vp->grid_major, (int)vp->use_default_lights,
+              (int)vp->default_lighting_type, vp->brightness, vp->contrast);
+    }
+  if (dxf)
+    return;
+  obj = rt_object (dwg, h->line, DWG_TYPE_LINE);
+  if (!obj)
+    fail ("roundtrip %s: no LINE", what);
+  else
+    {
+      Dwg_Object_Entity *ent = obj->tio.entity;
+      if (!(ent->color.flag & 0x80) || ent->color.index != 5
+          || (ent->color.rgb & 0xffffff) != 0x123456)
+        fail ("roundtrip %s: LINE color %d flag 0x%x rgb 0x%x", what,
+              (int)ent->color.index, (unsigned)ent->color.flag,
+              (unsigned)ent->color.rgb);
+      // native from R2007 and R2010, where a material must be a MATERIAL
+      if (version < R_2007
+          && (ent->material_flags != 3 || !ent->material
+              || ent->material->absolute_ref != h->material))
+        fail ("roundtrip %s: LINE material %d", what,
+              (int)ent->material_flags);
+      if (version < R_2010
+          && (!ent->has_full_visualstyle || !ent->full_visualstyle
+              || ent->full_visualstyle->absolute_ref != h->visualstyle))
+        fail ("roundtrip %s: LINE visual style", what);
+    }
+}
+
+/* Written to an older release, the fields it has not are kept as AutoCAD's
+   round-trip data and read back. */
+static int
+test_roundtrip_data (const Dwg_Version_Type version, const bool dxf)
+{
+  const char *file = dxf ? "roundtrip.dxf" : "roundtrip.dwg";
+  const char *name = dwg_version_type (version);
+  char what[64];
+  Rt_Handles h = { 0 };
+  Dwg_Data *dwg;
+  Dwg_Data dwg2 = { 0 };
+  int error;
+
+  failed = 0;
+  snprintf (what, sizeof (what), "%s %s", name, dxf ? "DXF" : "DWG");
+  dwg = rt_document (&h);
+  if (!dwg || !h.dimstyle || !h.mtext || !h.line || !h.viewport || !h.layout)
+    {
+      fail ("roundtrip %s: cannot create the drawing (DIMSTYLE " FORMAT_RLLx
+            " MTEXT " FORMAT_RLLx " LINE " FORMAT_RLLx " VIEWPORT " FORMAT_RLLx
+            " LAYOUT " FORMAT_RLLx ")",
+            what, h.dimstyle, h.mtext, h.line, h.viewport, h.layout);
+      if (dwg)
+        {
+          dwg_free (dwg);
+          free (dwg);
+        }
+      return 1;
+    }
+  dwg->header.version = version;
+  error = dxf ? dxf_write_file (file, dwg, 0) : dwg_write_file (file, dwg);
+  dwg_free (dwg);
+  free (dwg);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("roundtrip %s: write 0x%x", what, error);
+      unlink (file);
+      return numfailed ();
+    }
+  error = dxf ? dxf_read_file (file, &dwg2) : dwg_read_file (file, &dwg2);
+  if (!debug)
+    unlink (file);
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("roundtrip %s: read 0x%x", what, error);
+  else
+    rt_check (&dwg2, &h, version, dxf, what);
+  dwg_free (&dwg2);
+  if (!numfailed ())
+    ok ("roundtrip %s: the round-trip data is read back", what);
+  return numfailed ();
+}
+
 /* GH #1659: a HATCH is not limited to 10000 boundary paths, nor a checked
    REPEAT to 20000 items. The decoder refuses a count the object cannot
    hold, the DXF importer a count the input cannot hold, and the writers
@@ -6801,6 +7051,12 @@ main (int argc, char *argv[])
   error += test_repeat_dxf (R_2_10, 0);
   error += test_repeat_dxf (R_2000, 0);
   error += test_repeat_dxf (R_2000, 1);
+  error += test_roundtrip_data (R_2000, false);
+  error += test_roundtrip_data (R_2004, false);
+  error += test_roundtrip_data (R_2007, false);
+  error += test_roundtrip_data (R_2010, false);
+  error += test_roundtrip_data (R_2013, false);
+  error += test_roundtrip_data (R_2000, true);
   error += test_hatch_many_paths ();
   error += test_dxf_eed_binary ();
   error += test_dxf_integer_padding ();

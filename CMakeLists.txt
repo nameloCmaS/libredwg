@@ -305,6 +305,7 @@ set(libredwg_SOURCES
     src/decode_r11.c
     src/decode_r2007.c
     src/downconvert.c
+    src/roundtrip.c
     src/dwg.c
     src/hash.c
     src/dwg_api.c

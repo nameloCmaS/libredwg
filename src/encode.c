@@ -3434,6 +3434,13 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
   if (dwg->header.from_version >= R_2004 && dwg->header.version <= R_2000
       && dwg->header.version >= R_13b1 && !(dwg->opts & DWG_OPTS_IN))
     link_owned_entities (dwg);
+  if (dwg->header.from_version >= R_13b1 && dwg->header.from_version <= R_2000
+      && dwg->header.version >= R_2004 && !(dwg->opts & DWG_OPTS_IN))
+    {
+      error = fill_owned_entities (dwg);
+      if (error >= DWG_ERR_CRITICAL)
+        return error;
+    }
   if (dwg->header.from_version >= R_2004 && dwg->header.version <= R_2000
       && !(dwg->opts & DWG_OPTS_IN))
     fix_mtext_hatch (dwg);
@@ -3496,6 +3503,7 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
             dwg_downgrade_entity_material (dwg, i);
         }
     }
+  dwg_downconvert_roundtrip (dwg, false);
 
   // pre-R13 has no LWPOLYLINE
   if (dwg->header.from_version >= R_13b1 && dwg->header.version < R_13b1)

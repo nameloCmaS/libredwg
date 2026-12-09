@@ -206,6 +206,10 @@ int decode_preR13_entities (BITCODE_RL start, BITCODE_RL end,
                             Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
                             const EntitySectionIndexR11 entity_section_index);
 
+/* from roundtrip.c */
+void dwg_upconvert (Dwg_Data *restrict dwg);
+void dwg_downconvert_roundtrip (Dwg_Data *restrict dwg, const bool dxf);
+
 /* from dwg.c */
 // from dat.fh
 EXPORT int dat_mmap_file (Bit_Chain *restrict dat, int prot);

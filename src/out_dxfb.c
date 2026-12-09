@@ -2990,21 +2990,25 @@ dwg_write_dxfb (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   error = upgrade_REPEAT (dwg, dat, &repeat_blocks);
   if (error)
     return error;
-  // the pre-R13 output walks BLOCK_HEADER.entities, and has no LWPOLYLINE
-  // and MTEXT
+  // the pre-R13 and the R2004+ output walk BLOCK_HEADER.entities, and
+  // pre-R13 has no LWPOLYLINE and MTEXT
   preR13_skipped = 0;
-  if (dat->from_version >= R_13b1 && dat->version < R_13b1)
+  if (dat->from_version >= R_13b1
+      && (dat->version < R_13b1
+          || (dat->version >= R_2004 && dat->from_version <= R_2000)))
     {
       // every r13+ entity has a handle
-      dwg->header_vars.HANDLING = 1;
+      if (dat->version < R_13b1)
+        dwg->header_vars.HANDLING = 1;
       error = fill_owned_entities (dwg);
-      if (error < DWG_ERR_CRITICAL)
+      if (error < DWG_ERR_CRITICAL && dat->version < R_13b1)
         error = downconvert_LWPOLYLINE (dwg);
-      if (error < DWG_ERR_CRITICAL)
+      if (error < DWG_ERR_CRITICAL && dat->version < R_13b1)
         error = downconvert_MTEXT (dwg);
       if (error >= DWG_ERR_CRITICAL)
         return error;
     }
+  dwg_downconvert_roundtrip (dwg, true);
   // The text of a DXF before r2007 is in the codepage of the drawing, the
   // $DWGCODEPAGE: the strings are converted to it.
   dat->codepage = dwg->header.codepage;

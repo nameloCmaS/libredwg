@@ -4252,6 +4252,8 @@ bit_upconvert_CMC (Bit_Chain *dat, Dwg_Color *restrict color)
 {
   if (dat->version >= R_2004 && dat->from_version < R_2004)
     {
+      const bool has_rgb = color->rgb >> 0x18 == 0xc2;
+      const BITCODE_BL rgb = color->rgb & 0x00ffffff;
       if (!color->method)
         {
           color->method = 0xc3;
@@ -4264,7 +4266,7 @@ bit_upconvert_CMC (Bit_Chain *dat, Dwg_Color *restrict color)
       if (color->method == 0xc3) // ACI: the index is in the low byte, as ODA
         color->rgb |= (color->index & 0xff);
       else if (color->method == 0xc2)
-        color->rgb |= 0x00ffffff;
+        color->rgb |= has_rgb ? rgb : 0x00ffffff;
     }
 }
 
