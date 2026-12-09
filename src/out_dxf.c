@@ -71,8 +71,6 @@ static int dwg_dxf_object (Bit_Chain *restrict dat,
                            const Dwg_Object *restrict obj, int *restrict);
 static BITCODE_RLL dxf_r12_handles_init (Dwg_Data *restrict dwg);
 static int dxf_r12_in_pspace (const Dwg_Object *restrict obj);
-static void dxf_r12_mview_eed (Bit_Chain *restrict dat,
-                               const Dwg_Object *restrict obj);
 static int dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
                                        const Dwg_Object *restrict obj);
 static int dxf_3dsolid (Bit_Chain *restrict dat,
@@ -4269,10 +4267,7 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
       if (dat->version < R_13b1 && dat->from_version >= R_13b1
           && dxf_entity_in_pspace (obj) && !dxf_r12_in_pspace (obj))
         return 0;
-      error = dwg_dxf_VIEWPORT (dat, obj);
-      if (dat->version < R_13b1 && dat->from_version >= R_13b1)
-        dxf_r12_mview_eed (dat, obj);
-      return error;
+      return dwg_dxf_VIEWPORT (dat, obj);
     case DWG_TYPE_ELLIPSE:
       return dwg_dxf_ELLIPSE (dat, obj);
     case DWG_TYPE_SPLINE:
@@ -4735,58 +4730,6 @@ dxf_r12_LEADER (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
   if (_obj->num_points >= 2 && _obj->points)
     dxf_r12_polyline3d (dat, obj, _obj->points, _obj->num_points, 0);
   return 0;
-}
-
-/* r12 VIEWPORTs carry their view in the ACAD "MVIEW" xdata, as AutoCAD
-   writes it (the r12 DXF reference): version 16, target, direction, twist,
-   height, center, lens, clips, view mode, circle zoom, fast zoom, UCS icon,
-   snap, grid, snap style, isopair, snap angle, base and spacing, grid
-   spacing, hide in plot, then the frozen layers. */
-static void
-dxf_r12_mview_eed (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
-{
-  Dwg_Data *dwg = obj->parent;
-  const Dwg_Entity_VIEWPORT *_obj = obj->tio.entity->tio.VIEWPORT;
-  const BITCODE_BL f = _obj->status_flag;
-  BITCODE_BL i;
-  fprintf (dat->fh, "1001\r\nACAD\r\n1000\r\nMVIEW\r\n1002\r\n{\r\n");
-  VALUE_RS (16, 1070);
-  dxf_r12_point (dat, _obj->view_target.x, _obj->view_target.y,
-                 _obj->view_target.z, 1010);
-  dxf_r12_point (dat, _obj->VIEWDIR.x, _obj->VIEWDIR.y, _obj->VIEWDIR.z, 1010);
-  VALUE_RD (_obj->VIEWTWIST, 1040);
-  VALUE_RD (_obj->VIEWSIZE, 1040);
-  VALUE_RD (_obj->VIEWCTR.x, 1040);
-  VALUE_RD (_obj->VIEWCTR.y, 1040);
-  VALUE_RD (_obj->LENSLENGTH, 1040);
-  VALUE_RD (_obj->FRONTZ, 1040);
-  VALUE_RD (_obj->BACKZ, 1040);
-  VALUE_RS (f & 0x1f, 1070); // view mode
-  VALUE_RS (_obj->circle_zoom, 1070);
-  VALUE_RS (1, 1070);                                   // fast zoom, always on
-  VALUE_RS ((f >> 5) & 3, 1070);                        // UCS icon
-  VALUE_RS (f & 0x100 ? 1 : 0, 1070);                   // snap
-  VALUE_RS (f & 0x200 ? 1 : 0, 1070);                   // grid
-  VALUE_RS (f & 0x400 ? 1 : 0, 1070);                   // snap style
-  VALUE_RS (f & 0x1000 ? 1 : f & 0x2000 ? 2 : 0, 1070); // isopair
-  VALUE_RD (_obj->SNAPANG, 1040);
-  VALUE_RD (_obj->SNAPBASE.x, 1040);
-  VALUE_RD (_obj->SNAPBASE.y, 1040);
-  VALUE_RD (_obj->SNAPUNIT.x, 1040);
-  VALUE_RD (_obj->SNAPUNIT.y, 1040);
-  VALUE_RD (_obj->GRIDUNIT.x, 1040);
-  VALUE_RD (_obj->GRIDUNIT.y, 1040);
-  VALUE_RS (f & 0x800 ? 1 : 0, 1070); // hidden in plot
-  fprintf (dat->fh, "1002\r\n{\r\n");
-  for (i = 0; _obj->frozen_layers && i < _obj->num_frozen_layers; i++)
-    {
-      Dwg_Object *lay = _obj->frozen_layers[i]
-                            ? dwg_ref_object (dwg, _obj->frozen_layers[i])
-                            : NULL;
-      if (lay && lay->fixedtype == DWG_TYPE_LAYER)
-        dxf_cvt_tablerecord (dat, lay, lay->tio.object->tio.LAYER->name, 1003);
-    }
-  fprintf (dat->fh, "1002\r\n}\r\n1002\r\n}\r\n");
 }
 
 /* AutoCAD rejects a r12 DXF on the first entity r12 does not have, and

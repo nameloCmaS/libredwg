@@ -2611,7 +2611,7 @@ DWG_ENTITY (VIEWPORT)
     VALUE_RD (_obj->BACKZ, 1040);
     VALUE_RS (status & 0x1f, 1070);           // VIEWMODE
     VALUE_RS (_obj->circle_zoom, 1070);
-    VALUE_RS (status & 0x80 ? 1 : 0, 1070);   // fast zoom
+    VALUE_RS (1, 1070);                       // fast zoom, as AutoCAD
     VALUE_RS ((status >> 5) & 3, 1070);       // UCSICON
     VALUE_RS (status & 0x100 ? 1 : 0, 1070);  // snap on
     VALUE_RS (status & 0x200 ? 1 : 0, 1070);  // grid on
@@ -2634,7 +2634,7 @@ DWG_ENTITY (VIEWPORT)
             Dwg_Object *layer
                 = dwg_ref_object (dwg, _obj->frozen_layers[vcount]);
             if (layer && layer->fixedtype == DWG_TYPE_LAYER)
-              VALUE_T (layer->tio.object->tio.LAYER->name, 1003);
+              FIELD_HANDLE_NAME (frozen_layers[vcount], 1003, LAYER);
           }
       }
     VALUE_TFF ("}", 1002);
