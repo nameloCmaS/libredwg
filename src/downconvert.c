@@ -1773,8 +1773,8 @@ chain_to_list (Dwg_Data *restrict dwg, const BITCODE_H first,
          && steps++ <= dwg->num_objects)
     {
       if (subents
-          || (!is_attrib_vertex (o->fixedtype)
-              && o->fixedtype != DWG_TYPE_SEQEND))
+          || (o->fixedtype != DWG_TYPE_SEQEND
+              && !is_attrib_vertex (o->fixedtype)))
         {
           BITCODE_H *tmp
               = (BITCODE_H *)realloc (*list, (*num + 1) * sizeof (BITCODE_H));
