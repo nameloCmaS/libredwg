@@ -5923,8 +5923,6 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   preR13_skipped = 0;
   if (dat->from_version >= R_13b1 && dat->version < R_13b1)
     {
-      // every r13+ entity has a handle
-      dwg->header_vars.HANDLING = 1;
       error = fill_owned_entities (dwg);
       if (error < DWG_ERR_CRITICAL)
         error = downconvert_LWPOLYLINE (dwg);
