@@ -1130,52 +1130,6 @@ dxf_r12_test (void)
   free (ours_text);
 }
 
-/* in_dxf: an empty 1000 string of an r2007+ XRECORD, as AutoCAD's r2007+
-   DXF has them, is kept as an empty string. */
-static void
-in_dxf_empty_xdata_test (void)
-{
-  static const char dxf[]
-      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1032\n"
-        "  9\n$HANDSEED\n  5\n200\n"
-        "  9\n$EXTMIN\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
-        "  9\n$EXTMAX\n 10\n100.0\n 20\n100.0\n 30\n0.0\n"
-        "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
-        "  0\nXRECORD\n  5\n100\n330\n0\n100\nAcDbXrecord\n280\n1\n"
-        "1000\n\n1000\nx\n  0\nENDSEC\n  0\nEOF\n";
-  Dwg_Data dwg = { 0 };
-  Bit_Chain dat = { 0 };
-  const Dwg_Object_XRECORD *xrec = NULL;
-  const Dwg_Resbuf *rb;
-  unsigned n = 0, empty = 0;
-  BITCODE_BL i;
-  int error;
-  dat.chain = (unsigned char *)malloc (sizeof (dxf));
-  if (!dat.chain)
-    {
-      fail ("in_dxf empty xdata: malloc failed");
-      return;
-    }
-  memcpy (dat.chain, dxf, sizeof (dxf));
-  dat.size = sizeof (dxf) - 1;
-  loglevel = 0;
-  error = dwg_read_dxf (&dat, &dwg);
-  loglevel = is_make_silent () ? 0 : 3;
-  free (dat.chain);
-  for (i = 0; error < DWG_ERR_CRITICAL && i < dwg.num_objects; i++)
-    if (dwg.object[i].fixedtype == DWG_TYPE_XRECORD)
-      xrec = dwg.object[i].tio.object->tio.XRECORD;
-  for (rb = xrec ? xrec->xdata : NULL; rb && n < 10; rb = rb->nextrb, n++)
-    if (rb->type == 1000 && rb->value.str.u.data && !rb->value.str.size)
-      empty++;
-  if (n == 2 && empty == 1)
-    ok ("in_dxf: an empty 1000 string in an XRECORD");
-  else
-    fail ("in_dxf: XRECORD with %u xdata, %u empty strings (error 0x%x)", n,
-          empty, error);
-  dwg_free (&dwg);
-}
-
 // R2010+ TABLE -> pre-R2010 cells: text from the UTF-16LE value, merged cells
 // as in AutoCAD's own pre-R2010 tables (top left holds the extent, the
 // covered cells are marked merged), column widths and row heights.
@@ -2347,6 +2301,52 @@ json_tf_bounds_test (void)
   free (data);
 }
 
+/* in_dxf: an empty 1000 string of an r2007+ XRECORD, as AutoCAD's r2007+
+   DXF has them, is kept as an empty string. */
+static void
+in_dxf_empty_xdata_test (void)
+{
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1032\n"
+        "  9\n$HANDSEED\n  5\n200\n"
+        "  9\n$EXTMIN\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
+        "  9\n$EXTMAX\n 10\n100.0\n 20\n100.0\n 30\n0.0\n"
+        "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
+        "  0\nXRECORD\n  5\n100\n330\n0\n100\nAcDbXrecord\n280\n1\n"
+        "1000\n\n1000\nx\n  0\nENDSEC\n  0\nEOF\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  const Dwg_Object_XRECORD *xrec = NULL;
+  const Dwg_Resbuf *rb;
+  unsigned n = 0, empty = 0;
+  BITCODE_BL i;
+  int error;
+  dat.chain = (unsigned char *)malloc (sizeof (dxf));
+  if (!dat.chain)
+    {
+      fail ("in_dxf empty xdata: malloc failed");
+      return;
+    }
+  memcpy (dat.chain, dxf, sizeof (dxf));
+  dat.size = sizeof (dxf) - 1;
+  loglevel = 0;
+  error = dwg_read_dxf (&dat, &dwg);
+  loglevel = is_make_silent () ? 0 : 3;
+  free (dat.chain);
+  for (i = 0; error < DWG_ERR_CRITICAL && i < dwg.num_objects; i++)
+    if (dwg.object[i].fixedtype == DWG_TYPE_XRECORD)
+      xrec = dwg.object[i].tio.object->tio.XRECORD;
+  for (rb = xrec ? xrec->xdata : NULL; rb && n < 10; rb = rb->nextrb, n++)
+    if (rb->type == 1000 && rb->value.str.u.data && !rb->value.str.size)
+      empty++;
+  if (n == 2 && empty == 1)
+    ok ("in_dxf: an empty 1000 string in an XRECORD");
+  else
+    fail ("in_dxf: XRECORD with %u xdata, %u empty strings (error 0x%x)", n,
+          empty, error);
+  dwg_free (&dwg);
+}
+
 /* A test-data drawing, decoded. */
 static int
 decode_test_data (const char *name, Dwg_Data *dwg)
@@ -2768,7 +2768,6 @@ main (int argc, char const *argv[])
   in_json_dotted_array_test ();
   dxf_as_acad_test ();
   dxf_r12_test ();
-  in_dxf_empty_xdata_test ();
   downconvert_TABLE_test ();
   downconvert_TABLESTYLE_test ();
   downconvert_TABLESTYLE_custom_test ();
@@ -2776,6 +2775,7 @@ main (int argc, char const *argv[])
   acds_records_json_test ();
   large_class_strings_test ();
   json_tf_bounds_test ();
+  in_dxf_empty_xdata_test ();
   compress_r2007_tests ();
   encode_r2007_test ();
   r2004_container_test ();
