@@ -2149,8 +2149,8 @@ test_dxf_dictionary_empty_item (void)
 }
 
 /* GH #1636: a pre-R13 DXF has no MTEXT, ELLIPSE, ... and no CLASSES and
-   OBJECTS. The lines of a MTEXT are written as TEXT, the other entities are
-   skipped. */
+   OBJECTS. The lines of a MTEXT are written as TEXT, an ELLIPSE as
+   POLYLINE, as AutoCAD does. */
 static int
 test_preR13_dxf_entities (void)
 {
@@ -2163,7 +2163,7 @@ test_preR13_dxf_entities (void)
   Bit_Chain dat = { 0 };
   char code[128], line[128], section[128] = "";
   int error, last = -1, in_text = 0, texts = 0, lines = 0, others = 0;
-  int one = 0, two = 0, sections = 0;
+  int one = 0, two = 0, sections = 0, plines = 0;
   FILE *fh = tmpfile ();
 
   failed = 0;
@@ -2208,7 +2208,10 @@ test_preR13_dxf_entities (void)
             texts++;
           else if (!strcmp (line, "LINE"))
             lines++;
-          else if (strcmp (line, "ENDSEC") && strcmp (line, "EOF"))
+          else if (!strcmp (line, "POLYLINE"))
+            plines++;
+          else if (strcmp (line, "VERTEX") && strcmp (line, "SEQEND")
+                   && strcmp (line, "ENDSEC") && strcmp (line, "EOF"))
             others++;
         }
       else if (c == 1 && in_text && !strcmp (line, "line one"))
@@ -2218,12 +2221,14 @@ test_preR13_dxf_entities (void)
       last = c == 0 && !strcmp (line, "SECTION") ? 0 : -1;
     }
   fclose (fh);
-  if (texts != 2 || one != 1 || two != 1 || lines != 1 || others || sections)
+  if (texts != 2 || one != 1 || two != 1 || lines != 1 || plines != 1 || others
+      || sections)
     fail ("preR13_dxf_entities: %d TEXT (%d, %d as expected), %d LINE, %d "
-          "other entities, %d CLASSES or OBJECTS, expected 2 (1, 1), 1, 0, 0",
-          texts, one, two, lines, others, sections);
+          "POLYLINE, %d other entities, %d CLASSES or OBJECTS, expected 2 "
+          "(1, 1), 1, 1, 0, 0",
+          texts, one, two, lines, plines, others, sections);
   if (!numfailed ())
-    ok ("preR13_dxf_entities: MTEXT as TEXT, ELLIPSE skipped");
+    ok ("preR13_dxf_entities: MTEXT as TEXT, ELLIPSE as POLYLINE");
   return numfailed ();
 }
 

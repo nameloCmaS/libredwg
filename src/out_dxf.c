@@ -69,7 +69,6 @@ static int dxf_common_entity_handle_data (Bit_Chain *restrict dat,
                                           const Dwg_Object *restrict obj);
 static int dwg_dxf_object (Bit_Chain *restrict dat,
                            const Dwg_Object *restrict obj, int *restrict);
-static int dxf_r12_entity_ok (const Dwg_Object *restrict obj);
 static BITCODE_RLL dxf_r12_handles_init (Dwg_Data *restrict dwg);
 static int dxf_r12_in_pspace (const Dwg_Object *restrict obj);
 static void dxf_r12_mview_eed (Bit_Chain *restrict dat,
@@ -4111,9 +4110,6 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
       LOG_TRACE ("Skip %s %u in r12 DXF\n", obj->name, obj->index);
       return 0;
     }
-  if (dat->version < R_13b1 && dat->from_version >= R_13b1
-      && !dxf_r12_entity_ok (obj))
-    return dxf_r12_downconvert_entity (dat, obj);
   if (dat->version < R_13b1
       || (dat->from_version < R_13b1
           && obj->supertype == DWG_SUPERTYPE_ENTITY))
@@ -4137,8 +4133,15 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
       && obj->supertype == DWG_SUPERTYPE_ENTITY
       && fixedtype_to_r11_type (obj->fixedtype) == DWG_TYPE_UNKNOWN_r11)
     {
-      if (obj->fixedtype != DWG_TYPE_MTEXT)
+      switch (obj->fixedtype)
         {
+        case DWG_TYPE_ELLIPSE:
+        case DWG_TYPE_SPLINE:
+        case DWG_TYPE_LEADER:
+          return dxf_r12_downconvert_entity (dat, obj);
+        case DWG_TYPE_MTEXT:
+          break;
+        default:
           LOG_INFO ("Skip %s " FORMAT_HV ", not in a pre-R13 DXF\n", obj->name,
                     obj->handle.value);
           preR13_skipped++;
@@ -4520,58 +4523,6 @@ dxf_common_entity_handle_data (Bit_Chain *restrict dat,
 
 #  ifndef DWG_PLUGIN_SPEC
 
-/* r12 (pre-r13) DXF of an r13+ drawing. AutoCAD rejects the whole file on
-   the first entity r12 does not have ("Undefined group code 10 for
-   object"). AutoCAD itself saves them exploded. Here, approximately: MTEXT
-   as one TEXT per line, ELLIPSE, SPLINE and LEADER as 3D polylines. The
-   other newer entities (HATCH, 3DSOLID, REGION, RAY, XLINE, MLINE, IMAGE,
-   WIPEOUT, TOLERANCE, MLEADER, TABLE, proxies...) are left out. */
-static int
-dxf_r12_entity_ok (const Dwg_Object *restrict obj)
-{
-  switch (obj->fixedtype)
-    {
-    case DWG_TYPE_LINE:
-    case DWG_TYPE_POINT:
-    case DWG_TYPE_CIRCLE:
-    case DWG_TYPE_ARC:
-    case DWG_TYPE_TRACE:
-    case DWG_TYPE_SOLID:
-    case DWG_TYPE_TEXT:
-    case DWG_TYPE_SHAPE:
-    case DWG_TYPE_BLOCK:
-    case DWG_TYPE_ENDBLK:
-    case DWG_TYPE_INSERT:
-    case DWG_TYPE_MINSERT:
-    case DWG_TYPE_ATTDEF:
-    case DWG_TYPE_ATTRIB:
-    case DWG_TYPE_POLYLINE_2D:
-    case DWG_TYPE_POLYLINE_3D:
-    case DWG_TYPE_POLYLINE_PFACE:
-    case DWG_TYPE_POLYLINE_MESH:
-    case DWG_TYPE_VERTEX_2D:
-    case DWG_TYPE_VERTEX_3D:
-    case DWG_TYPE_VERTEX_MESH:
-    case DWG_TYPE_VERTEX_PFACE:
-    case DWG_TYPE_VERTEX_PFACE_FACE:
-    case DWG_TYPE_SEQEND:
-    case DWG_TYPE__3DFACE:
-    case DWG_TYPE_VIEWPORT:
-    case DWG_TYPE_DIMENSION_ORDINATE:
-    case DWG_TYPE_DIMENSION_LINEAR:
-    case DWG_TYPE_DIMENSION_ALIGNED:
-    case DWG_TYPE_DIMENSION_ANG3PT:
-    case DWG_TYPE_DIMENSION_ANG2LN:
-    case DWG_TYPE_DIMENSION_RADIUS:
-    case DWG_TYPE_DIMENSION_DIAMETER:
-    case DWG_TYPE_LWPOLYLINE: // converted to POLYLINE_2D before
-    case DWG_TYPE_JUMP:
-      return 1;
-    default:
-      return 0;
-    }
-}
-
 /* r12 from r13+ is written with $HANDLING 1, and then AutoCAD needs a handle
    on every entity ("No database handle specified for object"). The records
    down-converted here get new handles above all existing ones, and
@@ -4584,16 +4535,6 @@ dxf_r12_bound (const Dwg_Object *restrict obj)
 {
   switch (obj->fixedtype)
     {
-    case DWG_TYPE_MTEXT:
-      {
-        const Dwg_Entity_MTEXT *m = obj->tio.entity->tio.MTEXT;
-        size_t len;
-        if (!m->text)
-          return 0;
-        len = m->text->len;
-        // at most one line per 2 chars (\P), plus the wrapped parts
-        return (BITCODE_RLL)(len / 2 + len / 125 + 2);
-      }
     case DWG_TYPE_ELLIPSE:
       return 66 + 2;
     case DWG_TYPE_SPLINE:
@@ -4796,149 +4737,6 @@ dxf_r12_LEADER (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
   return 0;
 }
 
-/* Splits the MTEXT at \P (and LF) into plain-text lines. Returns the
-   number of lines; *lines is malloc'ed, as each line. */
-static unsigned
-dxf_r12_mtext_lines (const char *restrict text, char ***restrict lines)
-{
-  unsigned num = 0;
-  size_t len = strlen (text), i, start = 0;
-  char *seg;
-  *lines = NULL;
-  for (i = 0; i <= len; i++)
-    {
-      int split = 0, skip = 0;
-      if (i == len)
-        split = 1;
-      else if (text[i] == '\\' && i + 1 < len && text[i + 1] == '\\')
-        {
-          i++; // an escaped backslash
-          continue;
-        }
-      else if (text[i] == '\\' && i + 1 < len && text[i + 1] == 'P')
-        split = 1, skip = 1;
-      else if (text[i] == '\n')
-        split = 1;
-      if (split)
-        {
-          char **tmp = (char **)realloc (*lines, (num + 1) * sizeof (char *));
-          if (!tmp)
-            return num;
-          *lines = tmp;
-          seg = (char *)malloc (i - start + 1);
-          if (!seg)
-            return num;
-          memcpy (seg, &text[start], i - start);
-          seg[i - start] = '\0';
-          (*lines)[num] = dwg_strip_mtext (seg);
-          free (seg);
-          if (!(*lines)[num])
-            return num;
-          num++;
-          // a TEXT holds at most 255 chars, and its text cannot be
-          // continued in 3. Wrap at a space.
-          // AutoCAD wraps at the MTEXT width instead: not done.
-          while (strlen ((*lines)[num - 1]) > 250)
-            {
-              char *l = (*lines)[num - 1], *rest;
-              size_t cut = 250;
-              while (cut > 125 && l[cut] != ' ')
-                cut--;
-              if (l[cut] != ' ')
-                { // no space: cut before a UTF-8 lead byte
-                  cut = 250;
-                  while (cut > 0 && ((unsigned char)l[cut] & 0xC0) == 0x80)
-                    cut--;
-                }
-              rest = strdup (&l[l[cut] == ' ' ? cut + 1 : cut]);
-              tmp = (char **)realloc (*lines, (num + 1) * sizeof (char *));
-              if (!rest || !tmp)
-                {
-                  free (rest);
-                  if (tmp)
-                    *lines = tmp;
-                  return num;
-                }
-              *lines = tmp;
-              l[cut] = '\0';
-              (*lines)[num++] = rest;
-            }
-          i += skip;
-          start = i + 1;
-        }
-    }
-  return num;
-}
-
-static int
-dxf_r12_MTEXT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
-{
-  const Dwg_Data *dwg = obj->parent;
-  const Dwg_Entity_MTEXT *_obj = obj->tio.entity->tio.MTEXT;
-  char *text, **lines = NULL;
-  unsigned num, i;
-  double xx = _obj->x_axis_dir.x, xy = _obj->x_axis_dir.y, len, h, spacing,
-         top, rot;
-  int att = _obj->attachment, col, row;
-  const Dwg_Object *style
-      = _obj->style ? dwg_ref_object ((Dwg_Data *)dwg, _obj->style) : NULL;
-
-  if (!_obj->text)
-    return 0;
-  text = bit_T_to_utf8 (_obj->text);
-  if (!text)
-    return DWG_ERR_OUTOFMEM;
-  num = dxf_r12_mtext_lines (text, &lines);
-  bit_free_T_utf8 (text, _obj->text);
-  len = sqrt (xx * xx + xy * xy);
-  if (len < 1e-12)
-    {
-      xx = 1.0;
-      xy = 0.0;
-      len = 1.0;
-    }
-  xx /= len;
-  xy /= len;
-  rot = atan2 (xy, xx) * 180.0 / M_PI;
-  h = _obj->text_height > 0.0 ? _obj->text_height : 1.0;
-  // AutoCAD's default line spacing is 5/3 of the text height
-  spacing = h * 5.0 / 3.0
-            * (_obj->linespace_factor > 0.0 ? _obj->linespace_factor : 1.0);
-  if (att < 1 || att > 9)
-    att = 1;
-  col = (att - 1) % 3;
-  row = (att - 1) / 3;
-  // the offset of the first baseline below the insertion point
-  top = h - (h + (num ? num - 1 : 0) * spacing) * row / 2.0;
-  for (i = 0; i < num; i++)
-    {
-      const double off = top + i * spacing;
-      // y axis = (-xy, xx)
-      const double px = _obj->ins_pt.x + xy * off;
-      const double py = _obj->ins_pt.y - xx * off;
-      if (lines[i] && *lines[i])
-        {
-          dxf_r12_record (dat, obj, "TEXT");
-          dxf_r12_point (dat, px, py, _obj->ins_pt.z, 10);
-          VALUE_RD (h, 40);
-          VALUE_TEXT_U8 (lines[i], 1);
-          if (fabs (rot) > 1e-9)
-            VALUE_RD (rot, 50);
-          if (style && style->fixedtype == DWG_TYPE_STYLE)
-            dxf_cvt_tablerecord (dat, style,
-                                 style->tio.object->tio.STYLE->name, 7);
-          if (col)
-            {
-              VALUE_RS (col, 72);
-              dxf_r12_point (dat, px, py, _obj->ins_pt.z, 11);
-            }
-        }
-      free (lines[i]);
-    }
-  free (lines);
-  return 0;
-}
-
 /* r12 VIEWPORTs carry their view in the ACAD "MVIEW" xdata, as AutoCAD
    writes it (the r12 DXF reference): version 16, target, direction, twist,
    height, center, lens, clips, view mode, circle zoom, fast zoom, UCS icon,
@@ -4991,14 +4789,14 @@ dxf_r12_mview_eed (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
   fprintf (dat->fh, "1002\r\n}\r\n1002\r\n}\r\n");
 }
 
+/* AutoCAD rejects a r12 DXF on the first entity r12 does not have, and
+   saves them exploded. Here ELLIPSE, SPLINE and LEADER as 3D polylines. */
 static int
 dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
                             const Dwg_Object *restrict obj)
 {
   switch (obj->fixedtype)
     {
-    case DWG_TYPE_MTEXT:
-      return dxf_r12_MTEXT (dat, obj);
     case DWG_TYPE_ELLIPSE:
       return dxf_r12_ELLIPSE (dat, obj);
     case DWG_TYPE_SPLINE:
@@ -5006,8 +4804,6 @@ dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
     case DWG_TYPE_LEADER:
       return dxf_r12_LEADER (dat, obj);
     default:
-      LOG_WARN ("r12: %s " FORMAT_HV " left out", obj->name,
-                obj->handle.value);
       return 0;
     }
 }
