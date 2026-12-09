@@ -41,6 +41,11 @@
 static unsigned int cur_ver = 0;
 static char buf[4096];
 static BITCODE_BL rcount1, rcount2;
+/* the entities skipped, which a pre-R13 DXF does not have */
+static unsigned preR13_skipped;
+/* A pre-R13 DXF of a r13+ drawing: only with the groups of that time */
+#define DXF_PRE_R13_FROM_LATER                                                \
+  (dat->version < R_13b1 && dat->from_version >= R_13b1)
 
 // imported
 #ifndef _DWG_API_H_
@@ -58,9 +63,11 @@ static int dxfb_3dsolid (Bit_Chain *restrict dat,
                          Dwg_Entity_3DSOLID *restrict _obj);
 static int acsh_dxf_acis (Bit_Chain *restrict dat,
                           const Dwg_Object *restrict obj,
-                          const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o);
+                          const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o,
+                          const int path);
 static void acsh_acis_copy (Dwg_Entity_3DSOLID *restrict tmp,
-                            const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o);
+                            const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o,
+                            const int path);
 static void acsh_acis_free_tmp (Dwg_Entity_3DSOLID *restrict tmp);
 static void dxfb_CMC (Bit_Chain *restrict dat, Dwg_Color *restrict color,
                       const int dxf, const int opt);
@@ -576,6 +583,7 @@ dxfb_convert_TU (const Bit_Chain *restrict dat, const BITCODE_TU wstr)
         dxfb_write_rll (dat->fh, _s);                                         \
       }                                                                       \
   }
+#define VALUE_BLL(value, dxf) VALUE_RLL (value, dxf)
 // most DXFB FIELD_RC are written as int16 actually
 // we need to check dwg_resbuf_value_type()
 #define FIELD_RC(nam, dxf) VALUE_INT (_obj->nam, dxf)
@@ -1126,6 +1134,7 @@ dwg_dxfb_TABLECONTENT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
     const Dwg_Data *dwg = obj->parent;                                        \
     Bit_Chain *hdl_dat = dat;                                                 \
     Bit_Chain *str_dat = dat;                                                 \
+    Dwg_PreR13_Fields saved = { NULL, 0.0, 0.0, 0, 0 };                       \
     if (obj->fixedtype != DWG_TYPE_##token)                                   \
       {                                                                       \
         LOG_ERROR ("Invalid type 0x%x, expected 0x%x %s", obj->fixedtype,     \
@@ -1168,9 +1177,14 @@ dwg_dxfb_TABLECONTENT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
       LOG_TRACE ("Entity handle: " FORMAT_H "\n", ARGS_H (obj->handle));      \
       VALUE_H (obj->handle.value, 5);                                         \
     }                                                                         \
+    /* the optional pre-R13 fields, which a later entity has not */           \
+    if (DXF_PRE_R13_FROM_LATER)                                               \
+      dwg_preR13_entity_from_later ((Dwg_Object *)obj, dat->version, &saved); \
     error |= dxfb_common_entity_handle_data (dat, obj);                       \
     error |= dwg_dxfb_##token##_private (dat, hdl_dat, str_dat, obj);         \
     error |= dxfb_write_eed (dat, obj->tio.object);                           \
+    if (DXF_PRE_R13_FROM_LATER)                                               \
+      dwg_preR13_entity_restore ((Dwg_Object *)obj, &saved);                  \
     return error;                                                             \
   }                                                                           \
   static int dwg_dxfb_##token##_private (Bit_Chain *dat, Bit_Chain *hdl_dat,  \
@@ -1262,7 +1276,9 @@ dwg_dxfb_TABLECONTENT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
           LOG_TRACE ("Object handle: " FORMAT_H "\n", ARGS_H (obj->handle));  \
       }                                                                       \
     error |= dwg_dxfb_##token##_private (dat, hdl_dat, str_dat, obj);         \
-    error |= dxfb_write_eed (dat, obj->tio.object);                           \
+    /* no extended data at the pre-R13 table records */                       \
+    if (!DXF_PRE_R13_FROM_LATER)                                              \
+      error |= dxfb_write_eed (dat, obj->tio.object);                         \
     return error;                                                             \
   }                                                                           \
   static int dwg_dxfb_##token##_private (Bit_Chain *dat, Bit_Chain *hdl_dat,  \
@@ -1611,18 +1627,18 @@ dxfb_cvt_blockname (Bit_Chain *restrict dat, const BITCODE_T restrict s,
 
 #endif
 
-/* The ACIS of an ACSH_SWEEP_CLASS or ACSH_EXTRUSION_CLASS with the method 37,
-   as the 3DSOLID does. */
+/* The ACIS of the sweep entity (path 0) or the path entity (path 1) of an
+   ACSH_SWEEP_CLASS or ACSH_EXTRUSION_CLASS, as the 3DSOLID does. */
 static int
 acsh_dxf_acis (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
-               const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o)
+               const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o, const int path)
 {
   Dwg_Object fake = *obj;
   Dwg_Object_Entity ent;
   Dwg_Entity_3DSOLID tmp;
   int error;
 
-  acsh_acis_copy (&tmp, _o);
+  acsh_acis_copy (&tmp, _o, path);
   memset (&ent, 0, sizeof (ent));
   ent.tio._3DSOLID = (Dwg_Entity__3DSOLID *)&tmp;
   fake.supertype = DWG_SUPERTYPE_ENTITY;
@@ -1914,6 +1930,20 @@ decl_dxfb_process_INSERT (ACIDBLOCKREFERENCE)
         type = DWG_TYPE_UNKNOWN_ENT;
       if (obj->fixedtype == DWG_TYPE_UNKNOWN_OBJ)
         type = DWG_TYPE_UNKNOWN_OBJ;
+    }
+  // A pre-R13 DXF has only the entities of that time. The MTEXT was
+  // converted to TEXT by downconvert_MTEXT().
+  if (dat->version < R_13b1 && dat->from_version >= R_13b1
+      && obj->supertype == DWG_SUPERTYPE_ENTITY
+      && fixedtype_to_r11_type (obj->fixedtype) == DWG_TYPE_UNKNOWN_r11)
+    {
+      if (obj->fixedtype != DWG_TYPE_MTEXT)
+        {
+          LOG_INFO ("Skip %s " FORMAT_HV ", not in a pre-R13 DXF\n", obj->name,
+                    obj->handle.value);
+          preR13_skipped++;
+        }
+      return 0;
     }
 
   switch (type)
@@ -2252,7 +2282,8 @@ dxfb_tables_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
         COMMON_TABLE_CONTROL_FLAGS;
         error |= dwg_dxfb_VPORT_CONTROL (dat, ctrl);
         // TODO how far back can DXF read 1000?
-        if (dat->version != dat->from_version && dat->from_version >= R_2000)
+        if (dat->version >= R_13b1 && dat->version != dat->from_version
+            && dat->from_version >= R_2000)
           {
             /* if saved from newer version, eg. AC1032: */
             VALUE_TEXT ("ACAD", 1001);
@@ -2687,6 +2718,14 @@ dxfb_blocks_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             // skip *MODEL_SPACE before r11
             if (dat->version < R_11 && obj == mspace)
               ;
+            // and the other layouts before r13
+            else if (DXF_PRE_R13_FROM_LATER
+                     && dwg_is_other_layout_block (obj, pspace))
+              {
+                LOG_INFO ("Skip the layout block " FORMAT_HV
+                          ", not in a pre-R13 DXF\n",
+                          obj->handle.value);
+              }
             else
               {
                 /* Pass a copy of the loop index: dxfb_block_write() advances
@@ -2952,11 +2991,17 @@ dwg_write_dxfb (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   if (error)
     return error;
   // the pre-R13 output walks BLOCK_HEADER.entities, and has no LWPOLYLINE
+  // and MTEXT
+  preR13_skipped = 0;
   if (dat->from_version >= R_13b1 && dat->version < R_13b1)
     {
+      // every r13+ entity has a handle
+      dwg->header_vars.HANDLING = 1;
       error = fill_owned_entities (dwg);
       if (error < DWG_ERR_CRITICAL)
         error = downconvert_LWPOLYLINE (dwg);
+      if (error < DWG_ERR_CRITICAL)
+        error = downconvert_MTEXT (dwg);
       if (error >= DWG_ERR_CRITICAL)
         return error;
     }
@@ -2979,9 +3024,10 @@ dwg_write_dxfb (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   if (!minimal || repeat_blocks)
     {
       // if downgraded to r13, but we still have classes, keep the
-      // classes
-      if ((dat->from_version >= R_13b1 && dwg->num_classes)
-          || dat->version >= R_2000)
+      // classes. No CLASSES before r13.
+      if (dat->version >= R_13b1
+          && ((dat->from_version >= R_13b1 && dwg->num_classes)
+              || dat->version >= R_2000))
         {
           if (dxfb_classes_write (dat, dwg) >= DWG_ERR_CRITICAL)
             goto fail;
@@ -3016,6 +3062,9 @@ dwg_write_dxfb (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       }
     }
   RECORD (EOF);
+  if (preR13_skipped)
+    LOG_WARN ("%u entities skipped, which a pre-R13 DXF does not have",
+              preR13_skipped);
 
   return 0;
 fail:

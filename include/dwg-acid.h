@@ -59,7 +59,7 @@ typedef struct _dwg_ACIDOBJECTTONOTIFY_object
 {
   struct _dwg_object_ACIDOBJECTTONOTIFY *parent;
   BITCODE_H object;
-  BITCODE_BL flags;
+  BITCODE_BL status; /*!< the modified status of the object */
 } Dwg_ACIDOBJECTTONOTIFY_object;
 
 /* AcIdObjectToNotify (AcIdViewObj.dbx) */
@@ -160,24 +160,57 @@ typedef struct _dwg_ACIDCOMPLEXENTITY_arc
   BITCODE_BD angle;       /*!< the included angle */
 } Dwg_ACIDCOMPLEXENTITY_arc;
 
-/* AcIdComplexEntity (AcIdViewObj.dbx): the curves of e.g. a center line,
-   and the segments which are drawn of them. */
+/* AcIdComplexEntity (AcIdViewObj.dbx): the logical curves of e.g. a center
+   line, and the graphical curves, the segments which are drawn of them. */
 typedef struct _dwg_entity_ACIDCOMPLEXENTITY
 {
   struct _dwg_object_entity *parent;
-  BITCODE_BL num_lines;
-  Dwg_ACIDCOMPLEXENTITY_line *lines;
-  BITCODE_BL num_circles;
-  Dwg_ACIDCOMPLEXENTITY_circle *circles;
-  BITCODE_BL num_arcs;
-  Dwg_ACIDCOMPLEXENTITY_arc *arcs;
-  BITCODE_BL num_seg_lines;
-  Dwg_ACIDCOMPLEXENTITY_line *seg_lines;
-  BITCODE_BL num_seg_circles;
-  Dwg_ACIDCOMPLEXENTITY_circle *seg_circles;
-  BITCODE_BL num_seg_arcs;
-  Dwg_ACIDCOMPLEXENTITY_arc *seg_arcs;
+  BITCODE_BL num_logical_lines;
+  Dwg_ACIDCOMPLEXENTITY_line *logical_lines;
+  BITCODE_BL num_logical_circles;
+  Dwg_ACIDCOMPLEXENTITY_circle *logical_circles;
+  BITCODE_BL num_logical_arcs;
+  Dwg_ACIDCOMPLEXENTITY_arc *logical_arcs;
+  BITCODE_BL num_graphical_lines;
+  Dwg_ACIDCOMPLEXENTITY_line *graphical_lines;
+  BITCODE_BL num_graphical_circles;
+  Dwg_ACIDCOMPLEXENTITY_circle *graphical_circles;
+  BITCODE_BL num_graphical_arcs;
+  Dwg_ACIDCOMPLEXENTITY_arc *graphical_arcs;
 } Dwg_Entity_ACIDCOMPLEXENTITY;
+/* The view entities AcIdViewArc, AcIdViewCircle, AcIdViewEllipse,
+   AcIdViewLine and AcIdViewSpline (AcIdViewObj.dbx): curves of a drawing
+   view. They only store the viewport of their view, not their geometry. */
+typedef struct _dwg_entity_ACIDVIEWARC
+{
+  struct _dwg_object_entity *parent;
+  BITCODE_H viewport; /*!< DXF 0. no accessor name */
+} Dwg_Entity_ACIDVIEWARC;
+
+typedef struct _dwg_entity_ACIDVIEWCIRCLE
+{
+  struct _dwg_object_entity *parent;
+  BITCODE_H viewport; /*!< DXF 0. no accessor name */
+} Dwg_Entity_ACIDVIEWCIRCLE;
+
+typedef struct _dwg_entity_ACIDVIEWELLIPSE
+{
+  struct _dwg_object_entity *parent;
+  BITCODE_H viewport; /*!< DXF 0. no accessor name */
+} Dwg_Entity_ACIDVIEWELLIPSE;
+
+typedef struct _dwg_entity_ACIDVIEWLINE
+{
+  struct _dwg_object_entity *parent;
+  BITCODE_H viewport; /*!< DXF 0. no accessor name */
+} Dwg_Entity_ACIDVIEWLINE;
+
+typedef struct _dwg_entity_ACIDVIEWSPLINE
+{
+  struct _dwg_object_entity *parent;
+  BITCODE_H viewport; /*!< DXF 0. no accessor name */
+} Dwg_Entity_ACIDVIEWSPLINE;
+
 /* End of the ACID classes */
 
 #endif /* DWG_ACID_H */

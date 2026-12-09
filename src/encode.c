@@ -47,8 +47,6 @@
 #  include <wctype.h>
 #endif
 
-#define DWG_MAX_OBJSIZE 0xf00000
-
 #include "common.h"
 #include "bits.h"
 #include "dwg.h"
@@ -68,7 +66,11 @@ Dwg_Object_VX_TABLE_RECORD *dwg_add_VX (Dwg_Data *restrict dwg,
 static void downconvert_VX (Dwg_Data *restrict dwg);
 static void downconvert_subentity_links (Dwg_Data *restrict dwg);
 static void downconvert_assoc_pab (Dwg_Data *restrict dwg);
+Dwg_Object_DIMSTYLE *dwg_add_DIMSTYLE (Dwg_Data *restrict dwg,
+                                       const char *restrict name);
 BITCODE_RLL dwg_obj_generic_handlevalue (void *_obj);
+EXPORT int dwg_complete_Document (Dwg_Data *restrict dwg,
+                                  const int header_vars);
 Dwg_Object *dwg_obj_generic_to_object (const void *restrict obj,
                                        int *restrict error);
 
@@ -602,6 +604,8 @@ add_DUMMY_eed (Dwg_Object *obj)
   ent->num_eed = 1;
   ent->eed = (Dwg_Eed *)calloc (2, sizeof (Dwg_Eed));
   len = (int)strlen (name);
+  if (len > 255) // the length is a RC
+    len = 255;
   size = is_tu ? 1 + 2 + (((len + 1) & 0xFFFF) * 2) // RC + RS_BE + wstr
                : 1 + 3 + (len & 0xFF) + 1;          // RC + RC+RS + str
   data = ent->eed[0].data = (Dwg_Eed_Data *)calloc (size + 3, 1);
@@ -869,6 +873,8 @@ fixup_NOD (Dwg_Data *restrict dwg,
   if (obj->handle.value != 0xC)
     return;
   _obj = obj->tio.object->tio.DICTIONARY;
+  if (!_obj || !_obj->texts || !_obj->itemhandles)
+    return;
   // => DICTIONARY with name of current style, and link to it.
   // If the link target is disabled (unstable, unhandled or such), remove it
   // from the NOD.
@@ -3035,6 +3041,250 @@ encode_objfreespace_2ndheader (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
   return error;
 }
 
+/* The 3DLINE of r2.4 - r10 is a LINE since r11 */
+static int
+upconvert_3DLINE_to_LINE (Dwg_Object *restrict obj)
+{
+  const Dwg_Data *dwg = obj->parent;
+  Dwg_Object_Entity *_ent = obj->tio.entity;
+  Dwg_Entity__3DLINE *old = _ent->tio._3DLINE;
+  Dwg_Entity_LINE *line
+      = (Dwg_Entity_LINE *)calloc (1, sizeof (Dwg_Entity_LINE));
+  if (!line)
+    return DWG_ERR_OUTOFMEM;
+  line->parent = _ent;
+  line->start.x = old->start.x;
+  line->start.y = old->start.y;
+  line->start.z = old->start.z;
+  line->end.x = old->end.x;
+  line->end.y = old->end.y;
+  line->end.z = old->end.z;
+  line->z_is_zero = old->start.z == 0.0 && old->end.z == 0.0;
+  line->thickness = old->thickness;
+  line->extrusion.x = old->extrusion.x;
+  line->extrusion.y = old->extrusion.y;
+  line->extrusion.z = old->extrusion.z;
+  if (line->extrusion.x == 0.0 && line->extrusion.y == 0.0
+      && line->extrusion.z == 0.0)
+    line->extrusion.z = 1.0;
+  free (old);
+  _ent->tio.LINE = line;
+  obj->type = obj->fixedtype = DWG_TYPE_LINE;
+  if (dwg->opts & DWG_OPTS_INJSON)
+    {
+      free (obj->name);
+      obj->name = strdup ("LINE");
+    }
+  else
+    obj->name = (char *)"LINE";
+  if (dwg->opts & DWG_OPTS_IN)
+    {
+      free (obj->dxfname);
+      obj->dxfname = strdup ("LINE");
+    }
+  else
+    obj->dxfname = (char *)"LINE";
+  LOG_TRACE ("change 3DLINE " FORMAT_HV " to LINE\n", obj->handle.value);
+  return 0;
+}
+
+/* The common fields of a DIMENSION, or NULL */
+static Dwg_DIMENSION_common *
+upconvert_is_DIMENSION (const Dwg_Object *restrict obj)
+{
+  if (obj->supertype != DWG_SUPERTYPE_ENTITY || !obj->tio.entity)
+    return NULL;
+  switch (obj->fixedtype)
+    {
+    case DWG_TYPE_DIMENSION_ORDINATE:
+    case DWG_TYPE_DIMENSION_LINEAR:
+    case DWG_TYPE_DIMENSION_ALIGNED:
+    case DWG_TYPE_DIMENSION_ANG3PT:
+    case DWG_TYPE_DIMENSION_ANG2LN:
+    case DWG_TYPE_DIMENSION_RADIUS:
+    case DWG_TYPE_DIMENSION_DIAMETER:
+      return (Dwg_DIMENSION_common *)obj->tio.entity->tio.DIMENSION_ANG2LN;
+    default:
+      return NULL;
+    }
+}
+
+/* A pre-r13 DIMENSION has no flag for its own block (32), without it other
+   readers create a new block for it. And it has no dimstyle before r11.
+   Returns the number of dimensions without dimstyle. */
+static BITCODE_BL
+upconvert_DIMENSIONs (Dwg_Data *restrict dwg, const BITCODE_RLL dimstyle)
+{
+  BITCODE_BL missing = 0;
+  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      Dwg_DIMENSION_common *dim = upconvert_is_DIMENSION (obj);
+      if (!dim)
+        continue;
+      if (dim->block && dim->block->absolute_ref && !(dim->flag1 & 2))
+        {
+          dim->flag1 |= 2;
+          dim->flag |= 0x20;
+          LOG_TRACE ("%s " FORMAT_HV ".flag1 = %d [RC]\n", obj->name,
+                     obj->handle.value, dim->flag1);
+        }
+      // the r13 fields, as with a DXF import. The measurement is unknown,
+      // with 0 other readers recreate the block contents
+      if (dim->act_measurement == 0.0)
+        dim->act_measurement = -1.0;
+      if (!dim->attachment)
+        dim->attachment = 5;
+      if (!dim->lspace_style)
+        dim->lspace_style = 1;
+      if (dim->lspace_factor == 0.0)
+        dim->lspace_factor = 1.0;
+      if (dim->ins_scale.x == 0.0 && dim->ins_scale.y == 0.0
+          && dim->ins_scale.z == 0.0)
+        dim->ins_scale.x = dim->ins_scale.y = dim->ins_scale.z = 1.0;
+      if (dim->dimstyle && dim->dimstyle->absolute_ref)
+        continue;
+      missing++;
+      if (dimstyle)
+        {
+          // a decoded, not shared ref belongs to the entity
+          if (dim->dimstyle && !dim->dimstyle->handleref.is_global)
+            free (dim->dimstyle);
+          dim->dimstyle = dwg_add_handleref (dwg, 5, dimstyle, NULL);
+          LOG_TRACE ("%s " FORMAT_HV ".dimstyle = " FORMAT_REF " [H 3]\n",
+                     obj->name, obj->handle.value, ARGS_REF (dim->dimstyle));
+        }
+    }
+  return missing;
+}
+
+/* The dimension variables which came with r13 and r2000, in the header and
+   in a DIMSTYLE. Unset in a pre-r13 drawing. */
+#define UPCONVERT_DIMVARS(o)                                                  \
+  if (!(o)->DIMTOLJ)                                                          \
+    (o)->DIMTOLJ = 1;                                                         \
+  if (!(o)->DIMFIT)                                                           \
+    (o)->DIMFIT = 3;                                                          \
+  if (!(o)->DIMUNIT)                                                          \
+    (o)->DIMUNIT = 2;                                                         \
+  if (!(o)->DIMDEC)                                                           \
+    (o)->DIMDEC = 4;                                                          \
+  if (!(o)->DIMTDEC)                                                          \
+    (o)->DIMTDEC = 4;                                                         \
+  if (!(o)->DIMALTU)                                                          \
+    (o)->DIMALTU = 2;                                                         \
+  if (!(o)->DIMALTTD)                                                         \
+    (o)->DIMALTTD = 2;                                                        \
+  if (!(o)->DIMLUNIT)                                                         \
+    (o)->DIMLUNIT = 2;                                                        \
+  if (!(o)->DIMATFIT)                                                         \
+    (o)->DIMATFIT = 3;                                                        \
+  if (!(o)->DIMDSEP)                                                          \
+    (o)->DIMDSEP = '.';                                                       \
+  if (!(o)->DIMLWD)                                                           \
+    (o)->DIMLWD = -2;                                                         \
+  if (!(o)->DIMLWE)                                                           \
+    (o)->DIMLWE = -2
+
+/* The header variables which a pre-r13 drawing does not have, and the same
+   in its dimstyles. As 0 other readers take them as changed, and recreate
+   the dimension blocks. */
+static void
+upconvert_header_vars (Dwg_Data *restrict dwg)
+{
+  Dwg_Header_Variables *vars = &dwg->header_vars;
+
+  UPCONVERT_DIMVARS (vars);
+  // ByLayer, no lineweights displayed, extended names, color plotstyles
+  vars->CELWEIGHT = -1;
+  vars->LWDISPLAY = 0;
+  vars->XEDIT = 1;
+  vars->EXTNAMES = 1;
+  vars->PSTYLEMODE = 1;
+  vars->FLAGS = 0x2a1d;
+  vars->PROXYGRAPHICS = 1;
+  if (!vars->TREEDEPTH)
+    vars->TREEDEPTH = 3020;
+  if (vars->CMLSCALE == 0.0)
+    vars->CMLSCALE = 1.0;
+  if (vars->CELTSCALE == 0.0)
+    vars->CELTSCALE = 1.0;
+  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      Dwg_Object_DIMSTYLE *_obj;
+      if (obj->fixedtype != DWG_TYPE_DIMSTYLE || !obj->tio.object
+          || !obj->tio.object->tio.DIMSTYLE)
+        continue;
+      _obj = obj->tio.object->tio.DIMSTYLE;
+      UPCONVERT_DIMVARS (_obj);
+      if ((!_obj->DIMTXSTY || !_obj->DIMTXSTY->absolute_ref) && vars->DIMTXSTY
+          && vars->DIMTXSTY->absolute_ref)
+        {
+          // a decoded, not shared ref belongs to the object
+          if (_obj->DIMTXSTY && !_obj->DIMTXSTY->handleref.is_global)
+            free (_obj->DIMTXSTY);
+          _obj->DIMTXSTY
+              = dwg_add_handleref (dwg, 5, vars->DIMTXSTY->absolute_ref, NULL);
+        }
+    }
+}
+#undef UPCONVERT_DIMVARS
+
+/* A pre-r13 drawing (DWG, DXF or JSON) written as r13 or later: add the
+   tables, dictionaries, blocks and layouts which it lacks, convert the
+   entities which r13 does not have anymore, set the variables which came
+   later and take a valid codepage: r11 has "undefined" there, which other
+   readers reject. */
+static int
+upconvert_preR13 (Dwg_Data *restrict dwg)
+{
+  Dwg_Header_Variables *vars = &dwg->header_vars;
+  int error = 0;
+  LOG_TRACE ("Upconvert from %s\n",
+             dwg_version_type (dwg->header.from_version));
+  if (dwg->header.codepage == CP_UNDEFINED)
+    dwg->header.codepage = CP_ANSI_1252;
+  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      if (obj->fixedtype == DWG_TYPE__3DLINE
+          && obj->supertype == DWG_SUPERTYPE_ENTITY && obj->tio.entity
+          && obj->tio.entity->tio._3DLINE)
+        error |= upconvert_3DLINE_to_LINE (obj);
+      // a decoded pre-r13 DWG has the old entity types
+      if (obj->fixedtype != DWG_TYPE_UNUSED && obj->fixedtype < DWG_TYPE_GROUP
+          && obj->type != (BITCODE_BS)obj->fixedtype)
+        {
+          LOG_HANDLE ("%s.type %u => %u\n", obj->name, (unsigned)obj->type,
+                      (unsigned)obj->fixedtype);
+          obj->type = (BITCODE_BS)obj->fixedtype;
+        }
+    }
+  dwg_complete_Document (dwg, 0);
+  // the dimensions without dimstyle take the current one, or a new Standard
+  if (upconvert_DIMENSIONs (dwg, UINT64_C (0)))
+    {
+      if (!vars->DIMSTYLE || !vars->DIMSTYLE->absolute_ref)
+        {
+          BITCODE_H ref
+              = dwg_find_tablehandle_silent (dwg, "Standard", "DIMSTYLE");
+          Dwg_Object_DIMSTYLE *dimstyle
+              = ref ? NULL : dwg_add_DIMSTYLE (dwg, "Standard");
+          const BITCODE_RLL hdl = ref ? ref->absolute_ref
+                                  : dimstyle
+                                      ? dwg_obj_generic_handlevalue (dimstyle)
+                                      : 0;
+          if (hdl)
+            vars->DIMSTYLE = dwg_add_handleref (dwg, 5, hdl, NULL);
+        }
+      if (vars->DIMSTYLE && vars->DIMSTYLE->absolute_ref)
+        upconvert_DIMENSIONs (dwg, vars->DIMSTYLE->absolute_ref);
+    }
+  upconvert_header_vars (dwg);
+  return error;
+}
+
 /**
  * dwg_encode(): the current generic encoder entry point.
  *
@@ -3082,6 +3332,15 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
                dwg_version_type (dwg->header.version));
   if (dwg->header.version < R_2013b && dwg->header.from_version >= R_2013b)
     downconvert_assoc_pab (dwg);
+
+  // an r13+ drawing from a pre-r13 DWG, DXF or JSON: add what it lacks
+  if (dwg->header.from_version != R_INVALID
+      && dwg->header.from_version < R_13b1 && dwg->header.version >= R_13b1)
+    {
+      error |= upconvert_preR13 (dwg);
+      if (error >= DWG_ERR_CRITICAL)
+        return error;
+    }
 
 #ifdef ENCODE_UNKNOWN_AS_DUMMY
   // We cannot write unknown_bits into another version, or when it's coming
@@ -3331,10 +3590,20 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
       if (!_obj->r2004_header_address)
         _obj->r2004_header_address = 128;
     }
-    if (!_obj->num_sections || !_obj->sections)
-      dwg_sections_init (dwg);
+    if (!_obj->num_sections || !_obj->sections
+        || (!dwg->header.section && dwg->header.version >= R_13b1))
+      {
+        // invalid imported sections: take the defaults
+        if (dwg_sections_init (dwg) >= DWG_ERR_CRITICAL)
+          {
+            _obj->num_sections = 0;
+            _obj->sections = 0;
+            if (dwg_sections_init (dwg) >= DWG_ERR_CRITICAL)
+              return DWG_ERR_INVALIDDWG;
+          }
+      }
 
-    // clang-format off
+      // clang-format off
     #include "header.spec"
     // clang-format on
   }
@@ -5898,80 +6167,47 @@ encode_preR13_POLYLINE (Bit_Chain *restrict dat, Dwg_Object *restrict obj)
 }
 */
 
-// Convert modern fixedtype to R11 entity type code (for DXF-roundtrip
-// encoding)
-static Dwg_Object_Type_r11
-fixedtype_to_r11_type (enum DWG_OBJECT_TYPE fixedtype)
+// preR13 has no MINSERT, its INSERT has the rows and columns. The layouts
+// differ: move the fields to a fresh INSERT.
+static int
+encode_preR13_MINSERT_to_INSERT (Dwg_Object *restrict obj)
 {
-  switch (fixedtype)
+  Dwg_Object_Entity *_ent = obj->tio.entity;
+  Dwg_Entity_MINSERT *mins = _ent->tio.MINSERT;
+  Dwg_Entity_INSERT *ins
+      = (Dwg_Entity_INSERT *)calloc (1, sizeof (Dwg_Entity_INSERT));
+  char *name = (obj->parent->opts & DWG_OPTS_INJSON) ? strdup ("INSERT")
+                                                     : (char *)"INSERT";
+  if (!ins || !name)
     {
-    case DWG_TYPE_LINE:
-      return DWG_TYPE_LINE_r11;
-    case DWG_TYPE_POINT:
-      return DWG_TYPE_POINT_r11;
-    case DWG_TYPE_CIRCLE:
-      return DWG_TYPE_CIRCLE_r11;
-    case DWG_TYPE_SHAPE:
-      return DWG_TYPE_SHAPE_r11;
-    case DWG_TYPE_REPEAT:
-      return DWG_TYPE_REPEAT_r11;
-    case DWG_TYPE_ENDREP:
-      return DWG_TYPE_ENDREP_r11;
-    case DWG_TYPE_TEXT:
-      return DWG_TYPE_TEXT_r11;
-    case DWG_TYPE_ARC:
-      return DWG_TYPE_ARC_r11;
-    case DWG_TYPE_TRACE:
-      return DWG_TYPE_TRACE_r11;
-    case DWG_TYPE_LOAD:
-      return DWG_TYPE_LOAD_r11;
-    case DWG_TYPE_SOLID:
-      return DWG_TYPE_SOLID_r11;
-    case DWG_TYPE_BLOCK:
-      return DWG_TYPE_BLOCK_r11;
-    case DWG_TYPE_ENDBLK:
-      return DWG_TYPE_ENDBLK_r11;
-    case DWG_TYPE_INSERT:
-    case DWG_TYPE_MINSERT:
-      return DWG_TYPE_INSERT_r11;
-    case DWG_TYPE_ATTDEF:
-      return DWG_TYPE_ATTDEF_r11;
-    case DWG_TYPE_ATTRIB:
-      return DWG_TYPE_ATTRIB_r11;
-    case DWG_TYPE_SEQEND:
-      return DWG_TYPE_SEQEND_r11;
-    case DWG_TYPE_JUMP:
-      return DWG_TYPE_JUMP_r11;
-    case DWG_TYPE_POLYLINE_2D:
-    case DWG_TYPE_POLYLINE_3D:
-    case DWG_TYPE_POLYLINE_PFACE:
-    case DWG_TYPE_POLYLINE_MESH:
-      return DWG_TYPE_POLYLINE_r11;
-    case DWG_TYPE_VERTEX_2D:
-    case DWG_TYPE_VERTEX_3D:
-    case DWG_TYPE_VERTEX_MESH:
-    case DWG_TYPE_VERTEX_PFACE:
-    case DWG_TYPE_VERTEX_PFACE_FACE:
-      return DWG_TYPE_VERTEX_r11;
-    case DWG_TYPE__3DLINE:
-      return DWG_TYPE_3DLINE_r11;
-    case DWG_TYPE__3DFACE:
-      return DWG_TYPE_3DFACE_r11;
-    case DWG_TYPE_DIMENSION_ORDINATE:
-    case DWG_TYPE_DIMENSION_LINEAR:
-    case DWG_TYPE_DIMENSION_ALIGNED:
-    case DWG_TYPE_DIMENSION_ANG2LN:
-    case DWG_TYPE_DIMENSION_ANG3PT:
-    case DWG_TYPE_DIMENSION_DIAMETER:
-    case DWG_TYPE_DIMENSION_RADIUS:
-      return DWG_TYPE_DIMENSION_r11;
-    case DWG_TYPE_VIEWPORT:
-      return DWG_TYPE_VIEWPORT_r11;
-    case DWG_TYPE_UNUSED:
-      return DWG_TYPE_UNUSED_r11;
-    default:
-      return DWG_TYPE_UNKNOWN_r11;
+      free (ins);
+      return DWG_ERR_OUTOFMEM;
     }
+  ins->parent = mins->parent;
+  ins->ins_pt = mins->ins_pt;
+  ins->scale_flag = mins->scale_flag;
+  ins->scale = mins->scale;
+  ins->rotation = mins->rotation;
+  ins->extrusion = mins->extrusion;
+  ins->has_attribs = mins->has_attribs;
+  ins->num_owned = mins->num_owned;
+  ins->num_cols = mins->num_cols;
+  ins->num_rows = mins->num_rows;
+  ins->col_spacing = mins->col_spacing;
+  ins->row_spacing = mins->row_spacing;
+  ins->block_header = mins->block_header;
+  ins->first_attrib = mins->first_attrib;
+  ins->last_attrib = mins->last_attrib;
+  ins->attribs = mins->attribs;
+  ins->seqend = mins->seqend;
+  free (mins);
+  _ent->tio.INSERT = ins;
+  if (obj->parent->opts & DWG_OPTS_INJSON)
+    free (obj->name);
+  obj->name = name;
+  obj->type = obj->fixedtype = DWG_TYPE_INSERT;
+  LOG_TRACE ("change type to INSERT\n");
+  return 0;
 }
 
 // blocks might be mixed in-between normal entities. from BLOCK to ENDBLK
@@ -6293,6 +6529,16 @@ encode_preR13_entities (EntitySectionIndexR11 section, Bit_Chain *restrict dat,
                     obj->name, obj->index);
           continue;
         }
+      if (obj->fixedtype == DWG_TYPE_MINSERT)
+        {
+          int err = encode_preR13_MINSERT_to_INSERT (obj);
+          if (err)
+            {
+              LOG_ERROR ("Out of memory");
+              *error |= err;
+              continue;
+            }
+        }
       LOG_INFO ("===========================\n"
                 "Entity %s, number: %d, Addr: %" PRIuSIZE " (0x%zx)\n",
                 obj->name, obj->index, obj->address, dat->byte);
@@ -6321,402 +6567,14 @@ encode_preR13_entities (EntitySectionIndexR11 section, Bit_Chain *restrict dat,
         LOG_INFO ("type: %d [RC]\n", (int)r11type);
       }
 
-      // Pre-r13 entities imported from DXF need opts_r11 and flag_r11 computed
-      // from field values since they're not stored in DXF format.
+      // The option bits of the pre-R13 entities are not stored in a DXF
+      // nor in a later DWG: compute them from the field values.
       SINCE (R_2_20b)
       {
         PRE (R_13b1)
         {
-          Dwg_Object_Entity *_ent = obj->tio.entity;
-          if ((dat->opts & DWG_OPTS_INDXF)
-              && (obj->fixedtype == DWG_TYPE_TEXT
-                  || obj->fixedtype == DWG_TYPE_INSERT))
-            {
-              const double z = obj->fixedtype == DWG_TYPE_TEXT
-                                   ? _ent->tio.TEXT->elevation
-                                   : _ent->tio.INSERT->ins_pt.z;
-              if (z != 0.0)
-                {
-                  _ent->elevation_r11 = z;
-                  _ent->flag_r11 |= FLAG_R11_HAS_ELEVATION;
-                }
-            }
-          if (!_ent->opts_r11)
-            {
-              switch (obj->fixedtype)
-                {
-                case DWG_TYPE_TEXT:
-                  {
-                    Dwg_Entity_TEXT *_t = _ent->tio.TEXT;
-                    if (_t->rotation != 0.0)
-                      _ent->opts_r11 |= 1;
-                    if (_t->width_factor != 0.0 && _t->width_factor != 1.0)
-                      _ent->opts_r11 |= 2;
-                    if (_t->oblique_angle != 0.0)
-                      _ent->opts_r11 |= 4;
-                    if (_t->generation)
-                      _ent->opts_r11 |= 16;
-                    if (_t->horiz_alignment)
-                      _ent->opts_r11 |= 32;
-                    if (_t->alignment_pt.x != 0.0 || _t->alignment_pt.y != 0.0)
-                      _ent->opts_r11 |= 64;
-                    if (_t->vert_alignment)
-                      _ent->opts_r11 |= 256;
-                    break;
-                  }
-                case DWG_TYPE_INSERT:
-                case DWG_TYPE_MINSERT:
-                  {
-                    Dwg_Entity_INSERT *_i = _ent->tio.INSERT;
-                    if (_i->scale.x != 0.0 && _i->scale.x != 1.0)
-                      _ent->opts_r11 |= 1;
-                    if (_i->scale.y != 0.0 && _i->scale.y != 1.0)
-                      _ent->opts_r11 |= 2;
-                    if (_i->rotation != 0.0)
-                      _ent->opts_r11 |= 4;
-                    if (_i->scale.z != 0.0 && _i->scale.z != 1.0)
-                      _ent->opts_r11 |= 8;
-                    if (_i->num_cols > 1)
-                      _ent->opts_r11 |= 16;
-                    if (_i->num_rows > 1)
-                      _ent->opts_r11 |= 32;
-                    if (_i->col_spacing != 0.0)
-                      _ent->opts_r11 |= 64;
-                    if (_i->row_spacing != 0.0)
-                      _ent->opts_r11 |= 128;
-                    // Sync has_attribs → flag_r11 HAS_ATTRIBS
-                    if (_i->has_attribs)
-                      _ent->flag_r11 |= FLAG_R11_HAS_ATTRIBS;
-                    break;
-                  }
-                case DWG_TYPE_SHAPE:
-                  {
-                    Dwg_Entity_SHAPE *_s = _ent->tio.SHAPE;
-                    if (_s->rotation != 0.0)
-                      _ent->opts_r11 |= 1;
-                    if (_s->style)
-                      _ent->opts_r11 |= 2;
-                    if (_s->width_factor != 0.0 && _s->width_factor != 1.0)
-                      _ent->opts_r11 |= 4;
-                    if (_s->oblique_angle != 0.0)
-                      _ent->opts_r11 |= 8;
-                    break;
-                  }
-                case DWG_TYPE_ATTDEF:
-                  {
-                    Dwg_Entity_ATTDEF *_a = _ent->tio.ATTDEF;
-                    if (_a->rotation != 0.0)
-                      _ent->opts_r11 |= 2;
-                    if (_a->width_factor != 0.0 && _a->width_factor != 1.0)
-                      _ent->opts_r11 |= 4;
-                    if (_a->oblique_angle != 0.0)
-                      _ent->opts_r11 |= 8;
-                    if (_a->generation)
-                      _ent->opts_r11 |= 32;
-                    if (_a->horiz_alignment)
-                      _ent->opts_r11 |= 64;
-                    if (_a->alignment_pt.x != 0.0 || _a->alignment_pt.y != 0.0)
-                      _ent->opts_r11 |= 128;
-                    if (_a->vert_alignment)
-                      _ent->opts_r11 |= 512;
-                    break;
-                  }
-                case DWG_TYPE_ATTRIB:
-                  {
-                    Dwg_Entity_ATTRIB *_a = _ent->tio.ATTRIB;
-                    if (_a->rotation != 0.0)
-                      _ent->opts_r11 |= 2;
-                    if (_a->width_factor != 0.0 && _a->width_factor != 1.0)
-                      _ent->opts_r11 |= 4;
-                    if (_a->oblique_angle != 0.0)
-                      _ent->opts_r11 |= 8;
-                    if (_a->generation)
-                      _ent->opts_r11 |= 32;
-                    if (_a->horiz_alignment)
-                      _ent->opts_r11 |= 64;
-                    if (_a->alignment_pt.x != 0.0 || _a->alignment_pt.y != 0.0)
-                      _ent->opts_r11 |= 128;
-                    if (_a->vert_alignment)
-                      _ent->opts_r11 |= 512;
-                    break;
-                  }
-                case DWG_TYPE_VERTEX_2D:
-                case DWG_TYPE_VERTEX_3D:
-                case DWG_TYPE_VERTEX_MESH:
-                case DWG_TYPE_VERTEX_PFACE:
-                  {
-                    Dwg_Entity_VERTEX_2D *_v = _ent->tio.VERTEX_2D;
-                    if (_v->flag)
-                      _ent->opts_r11 |= 8; // HAS_FLAG
-                    if (!_ent->elevation_r11 && _v->point.z != 0.0)
-                      {
-                        _ent->elevation_r11 = _v->point.z;
-                        _ent->flag_r11 |= FLAG_R11_HAS_ELEVATION;
-                      }
-                    break;
-                  }
-                case DWG_TYPE_VERTEX_PFACE_FACE:
-                  {
-                    Dwg_Entity_VERTEX_PFACE_FACE *_vf
-                        = _ent->tio.VERTEX_PFACE_FACE;
-                    // as dwg_add_VERTEX_PFACE_FACE(): a flag, the 4 indices
-                    // and no x, y
-                    if (!_vf->flag)
-                      _vf->flag = FLAG_VERTEX_PFACE_MESH;
-                    _ent->opts_r11 |= OPTS_R11_VERTEX_HAS_FLAG
-                                      | OPTS_R11_VERTEX_HAS_INDEX1
-                                      | OPTS_R11_VERTEX_HAS_INDEX2
-                                      | OPTS_R11_VERTEX_HAS_INDEX3
-                                      | OPTS_R11_VERTEX_HAS_INDEX4
-                                      | OPTS_R11_VERTEX_HAS_NOT_X_Y;
-                    break;
-                  }
-                case DWG_TYPE_POLYLINE_2D:
-                case DWG_TYPE_POLYLINE_3D:
-                case DWG_TYPE_POLYLINE_PFACE:
-                case DWG_TYPE_POLYLINE_MESH:
-                  {
-                    Dwg_Entity_POLYLINE_2D *_p = _ent->tio.POLYLINE_2D;
-                    // Always write the polyline flag so ODA can determine
-                    // the subtype (2D, 3D, MESH, PFACE).  Without the flag
-                    // field ODA reports "Illegal entity type".
-                    _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_FLAG;
-                    if (_p->has_vertex)
-                      _ent->flag_r11 |= FLAG_R11_HAS_ATTRIBS;
-                    // num_m_verts/num_n_verts live at different offsets
-                    // depending on the entity type (and PFACE calls them
-                    // numverts/numfaces).  3D has neither.
-                    if (obj->fixedtype == DWG_TYPE_POLYLINE_PFACE)
-                      {
-                        Dwg_Entity_POLYLINE_PFACE *_pf
-                            = _ent->tio.POLYLINE_PFACE;
-                        if (_pf->numverts)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
-                        if (_pf->numfaces)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
-                      }
-                    else if (obj->fixedtype == DWG_TYPE_POLYLINE_MESH)
-                      {
-                        Dwg_Entity_POLYLINE_MESH *_pm
-                            = _ent->tio.POLYLINE_MESH;
-                        if (_pm->num_m_verts)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
-                        if (_pm->num_n_verts)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
-                      }
-                    else if (obj->fixedtype == DWG_TYPE_POLYLINE_2D)
-                      {
-                        if (_p->num_m_verts)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
-                        if (_p->num_n_verts)
-                          _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
-                      }
-                    // POLYLINE_3D: no m/n verts
-                    break;
-                  }
-                case DWG_TYPE_BLOCK:
-                  {
-                    // R11 BLOCK entities use opts_r11=4 for HAS_BLOCK_NAME.
-                    // Pre-r11 files (r2.6, r2.10, r10) stored blocks without
-                    // name in opts_r11, so don't add it for those versions.
-                    if (dat->version >= R_11)
-                      {
-                        Dwg_Entity_BLOCK *_b = _ent->tio.BLOCK;
-                        if (!bit_empty_T (_b->name))
-                          _ent->opts_r11 |= 4;
-                        if (!bit_empty_T (_b->xref_pname))
-                          _ent->opts_r11 |= 2;
-                      }
-                    break;
-                  }
-                case DWG_TYPE_DIMENSION_LINEAR:
-                case DWG_TYPE_DIMENSION_ALIGNED:
-                case DWG_TYPE_DIMENSION_ANG2LN:
-                case DWG_TYPE_DIMENSION_ANG3PT:
-                case DWG_TYPE_DIMENSION_RADIUS:
-                case DWG_TYPE_DIMENSION_DIAMETER:
-                case DWG_TYPE_DIMENSION_ORDINATE:
-                  {
-                    // All DIMENSION_* entities share the DIMENSION_COMMON
-                    // prefix, so any of the tio pointers can read it.
-                    Dwg_Entity_DIMENSION_ANG2LN *_d
-                        = _ent->tio.DIMENSION_ANG2LN;
-                    // flag low bits encode the subtype, needed by the
-                    // decoder to pick the right DIMENSION_* layout back.
-                    // dwg_add_DIMENSION_* never sets DIMENSION_COMMON.flag.
-                    switch (obj->fixedtype)
-                      {
-                      case DWG_TYPE_DIMENSION_ALIGNED:
-                        _d->flag = (_d->flag & ~15) | 1;
-                        break;
-                      case DWG_TYPE_DIMENSION_ANG2LN:
-                        _d->flag = (_d->flag & ~15) | 2;
-                        break;
-                      case DWG_TYPE_DIMENSION_DIAMETER:
-                        _d->flag = (_d->flag & ~15) | 3;
-                        break;
-                      case DWG_TYPE_DIMENSION_RADIUS:
-                        _d->flag = (_d->flag & ~15) | 4;
-                        break;
-                      case DWG_TYPE_DIMENSION_ANG3PT:
-                        _d->flag = (_d->flag & ~15) | 5;
-                        break;
-                      case DWG_TYPE_DIMENSION_ORDINATE:
-                        _d->flag = (_d->flag & ~15) | 6;
-                        break;
-                      default: // DIMENSION_LINEAR: subtype 0
-                        _d->flag = _d->flag & ~15;
-                        break;
-                      }
-                    if (_d->clone_ins_pt.x != 0.0 || _d->clone_ins_pt.y != 0.0)
-                      _ent->opts_r11 |= 1;
-                    // flag is essential to recover the subtype on read-back
-                    _ent->opts_r11 |= 2;
-                    if (!bit_empty_T (_d->user_text))
-                      _ent->opts_r11 |= 4;
-                    if (_d->text_rotation != 0.0)
-                      _ent->opts_r11 |= 0x400;
-                    if (_d->dimstyle)
-                      _ent->opts_r11 |= 0x8000;
-                    switch (obj->fixedtype)
-                      {
-                      case DWG_TYPE_DIMENSION_LINEAR:
-                        {
-                          Dwg_Entity_DIMENSION_LINEAR *_l
-                              = _ent->tio.DIMENSION_LINEAR;
-                          if (_l->xline1_pt.x != 0.0 || _l->xline1_pt.y != 0.0
-                              || _l->xline1_pt.z != 0.0)
-                            _ent->opts_r11 |= 8;
-                          if (_l->xline2_pt.x != 0.0 || _l->xline2_pt.y != 0.0
-                              || _l->xline2_pt.z != 0.0)
-                            _ent->opts_r11 |= 16;
-                          if (_l->dim_rotation != 0.0)
-                            _ent->opts_r11 |= 0x100;
-                          if (_l->oblique_angle != 0.0)
-                            _ent->opts_r11 |= 0x200;
-                          if (_l->extrusion.x != 0.0 || _l->extrusion.y != 0.0
-                              || _l->extrusion.z != 1.0)
-                            _ent->opts_r11 |= 0x4000;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_ALIGNED:
-                        {
-                          Dwg_Entity_DIMENSION_ALIGNED *_a
-                              = _ent->tio.DIMENSION_ALIGNED;
-                          if (_a->xline1_pt.x != 0.0 || _a->xline1_pt.y != 0.0
-                              || _a->xline1_pt.z != 0.0)
-                            _ent->opts_r11 |= 8;
-                          if (_a->xline2_pt.x != 0.0 || _a->xline2_pt.y != 0.0
-                              || _a->xline2_pt.z != 0.0)
-                            _ent->opts_r11 |= 16;
-                          if (_a->oblique_angle != 0.0)
-                            _ent->opts_r11 |= 0x100;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_ANG2LN:
-                        {
-                          Dwg_Entity_DIMENSION_ANG2LN *_o = _d;
-                          if (_o->xline1start_pt.x != 0.0
-                              || _o->xline1start_pt.y != 0.0
-                              || _o->xline1start_pt.z != 0.0)
-                            _ent->opts_r11 |= 8;
-                          if (_o->xline1end_pt.x != 0.0
-                              || _o->xline1end_pt.y != 0.0
-                              || _o->xline1end_pt.z != 0.0)
-                            _ent->opts_r11 |= 16;
-                          if (_o->xline2start_pt.x != 0.0
-                              || _o->xline2start_pt.y != 0.0
-                              || _o->xline2start_pt.z != 0.0)
-                            _ent->opts_r11 |= 32;
-                          if (_o->xline2end_pt.x != 0.0
-                              || _o->xline2end_pt.y != 0.0
-                              || _o->xline2end_pt.z != 0.0)
-                            _ent->opts_r11 |= 64;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_ANG3PT:
-                        {
-                          Dwg_Entity_DIMENSION_ANG3PT *_p
-                              = _ent->tio.DIMENSION_ANG3PT;
-                          if (_p->xline1_pt.x != 0.0 || _p->xline1_pt.y != 0.0
-                              || _p->xline1_pt.z != 0.0)
-                            _ent->opts_r11 |= 8;
-                          if (_p->xline2_pt.x != 0.0 || _p->xline2_pt.y != 0.0
-                              || _p->xline2_pt.z != 0.0)
-                            _ent->opts_r11 |= 16;
-                          if (_p->center_pt.x != 0.0 || _p->center_pt.y != 0.0
-                              || _p->center_pt.z != 0.0)
-                            _ent->opts_r11 |= 32;
-                          if (_p->xline2end_pt.x != 0.0
-                              || _p->xline2end_pt.y != 0.0)
-                            _ent->opts_r11 |= 64;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_RADIUS:
-                        {
-                          Dwg_Entity_DIMENSION_RADIUS *_r
-                              = _ent->tio.DIMENSION_RADIUS;
-                          if (_r->first_arc_pt.x != 0.0
-                              || _r->first_arc_pt.y != 0.0
-                              || _r->first_arc_pt.z != 0.0)
-                            _ent->opts_r11 |= 32;
-                          if (_r->leader_len != 0.0)
-                            _ent->opts_r11 |= 128;
-                          if (_d->extrusion.x != 0.0 || _d->extrusion.y != 0.0
-                              || _d->extrusion.z != 1.0)
-                            _ent->opts_r11 |= 0x4000;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_DIAMETER:
-                        {
-                          Dwg_Entity_DIMENSION_DIAMETER *_dia
-                              = _ent->tio.DIMENSION_DIAMETER;
-                          if (_dia->first_arc_pt.x != 0.0
-                              || _dia->first_arc_pt.y != 0.0
-                              || _dia->first_arc_pt.z != 0.0)
-                            _ent->opts_r11 |= 32;
-                          if (_dia->leader_len != 0.0)
-                            _ent->opts_r11 |= 128;
-                          if (_d->extrusion.x != 0.0 || _d->extrusion.y != 0.0
-                              || _d->extrusion.z != 1.0)
-                            _ent->opts_r11 |= 0x4000;
-                          break;
-                        }
-                      case DWG_TYPE_DIMENSION_ORDINATE:
-                        {
-                          Dwg_Entity_DIMENSION_ORDINATE *_ord
-                              = _ent->tio.DIMENSION_ORDINATE;
-                          if (_ord->feature_location_pt.x != 0.0
-                              || _ord->feature_location_pt.y != 0.0
-                              || _ord->feature_location_pt.z != 0.0)
-                            _ent->opts_r11 |= 8;
-                          if (_ord->leader_endpt.x != 0.0
-                              || _ord->leader_endpt.y != 0.0
-                              || _ord->leader_endpt.z != 0.0)
-                            _ent->opts_r11 |= 16;
-                          break;
-                        }
-                      default:
-                        break;
-                      }
-                    break;
-                  }
-                default:
-                  break;
-                }
-            }
-          // Sync TRACE/SOLID entity-specific elevation → common elevation_r11
-          if (!_ent->elevation_r11
-              && (obj->fixedtype == DWG_TYPE_TRACE
-                  || obj->fixedtype == DWG_TYPE_SOLID))
-            {
-              BITCODE_RD elev = _ent->tio.TRACE->elevation;
-              if (elev != 0.0)
-                {
-                  _ent->elevation_r11 = elev;
-                  _ent->flag_r11 |= FLAG_R11_HAS_ELEVATION;
-                }
-            }
+          dwg_preR13_entity_opts (obj, dat->version,
+                                  (dat->opts & DWG_OPTS_INDXF) != 0, false);
         }
       }
 
@@ -7665,7 +7523,7 @@ dwg_encode_add_object (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 int
 dwg_encode_unknown_rest (Bit_Chain *restrict dat, Dwg_Object *restrict obj)
 {
-  if (obj->num_unknown_rest)
+  if (obj->num_unknown_rest && obj->unknown_rest)
     {
       unsigned len = obj->num_unknown_rest / 8;
       const int mod = obj->num_unknown_rest % 8;
@@ -7994,7 +7852,7 @@ dwg_encode_eed (Bit_Chain *restrict dat, Dwg_Object *restrict obj)
 // FIXME DXF import of ACAD EED crashes (GH #244)
 // on BLOCK_HEADER with 0 . "DesignCenter Data"
 #define EED_ALLOWED                                                           \
-  !(dat->opts & DWG_OPTS_INDXF) || last_handle->value != 0x12                 \
+  !(dat->opts & DWG_OPTS_INDXF) || !last_handle || last_handle->value != 0x12 \
       || obj->fixedtype != DWG_TYPE_BLOCK_HEADER
 
                   if (EED_ALLOWED)
@@ -8466,22 +8324,30 @@ dwg_encode_xdata (Bit_Chain *restrict dat, Dwg_Object_XRECORD *restrict _obj,
                 if (rbuf->value.str.size > 0 && rbuf->value.str.u.data
                     && dat->opts & DWG_OPTS_INJSON)
                   {
-                    BITCODE_RS destlen = rbuf->value.str.size * 2;
+                    // the RS size * 2 might overflow
+                    size_t destlen = (size_t)rbuf->value.str.size * 2 + 1;
                     char *dest = (char *)malloc (destlen);
-                    while (!bit_utf8_to_TV (
-                        dest, (BITCODE_TF)rbuf->value.str.u.data, destlen,
-                        rbuf->value.str.size, 0, rbuf->value.str.codepage))
+                    while (dest
+                           && !bit_utf8_to_TV (
+                               dest, (BITCODE_TF)rbuf->value.str.u.data,
+                               destlen, rbuf->value.str.size, 0,
+                               rbuf->value.str.codepage))
                       {
+                        char *tmp = NULL;
                         destlen *= 2;
-                        dest = (char *)realloc (dest, destlen);
+                        if (destlen <= 0x100000)
+                          tmp = (char *)realloc (dest, destlen);
+                        if (!tmp)
+                          free (dest);
+                        dest = tmp;
                       }
-                    destlen = (BITCODE_RS)strlen (dest);
-                    bit_write_RS (dat, destlen);
+                    destlen = dest ? strlen (dest) : 0;
+                    if (destlen > 0xFFFF)
+                      destlen = 0xFFFF;
+                    bit_write_RS (dat, (BITCODE_RS)destlen);
                     bit_write_RC (dat, rbuf->value.str.codepage);
                     if (dest)
                       bit_write_TF (dat, (BITCODE_TF)dest, destlen);
-                    else
-                      bit_write_TF (dat, (BITCODE_TF) "", 0);
                     free (dest);
                   }
                 else

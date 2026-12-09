@@ -440,26 +440,19 @@ dwg_read_file (const char *restrict filename, Dwg_Data *restrict dwg)
     }
   else
     {
-      if (stat (filename, &attrib))
+      /* open first, then check what was opened: the path may change */
+      fp = fopen (filename, "rb");
+      if (!fp)
         {
-          LOG_ERROR ("File not found: %s\n", filename);
+          LOG_ERROR ("Could not open file: %s\n", filename);
           return DWG_ERR_IOERROR;
         }
-      if (!(S_ISREG (attrib.st_mode)
-#ifndef _WIN32
-            || S_ISLNK (attrib.st_mode)
-#endif
-                ))
+      if (fstat (fileno (fp), &attrib) || !S_ISREG (attrib.st_mode))
         {
           LOG_ERROR ("Illegal input file %s\n", filename);
+          fclose (fp);
           return DWG_ERR_IOERROR;
         }
-      fp = fopen (filename, "rb");
-    }
-  if (!fp)
-    {
-      LOG_ERROR ("Could not open file: %s\n", filename);
-      return DWG_ERR_IOERROR;
     }
 
   /* Load whole file into memory, even if streamed (for now)
@@ -534,24 +527,16 @@ dxf_read_file (const char *restrict filename, Dwg_Data *restrict dwg)
 
   loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
 
-  if (!filename || stat (filename, &attrib))
+  if (!filename || !(fp = fopen (filename, "rb")))
     {
-      LOG_ERROR ("File not found: %s", filename ? filename : "(null)");
+      LOG_ERROR ("Could not open file: %s", filename ? filename : "(null)");
       return DWG_ERR_IOERROR;
     }
-  if (!(S_ISREG (attrib.st_mode)
-#  ifndef _WIN32
-        || S_ISLNK (attrib.st_mode)
-#  endif
-            ))
+  /* check what was opened, the path may change */
+  if (fstat (fileno (fp), &attrib) || !S_ISREG (attrib.st_mode))
     {
       LOG_ERROR ("%s", filename);
-      return DWG_ERR_IOERROR;
-    }
-  fp = fopen (filename, "rb");
-  if (!fp)
-    {
-      LOG_ERROR ("Could not open file: %s", filename);
+      fclose (fp);
       return DWG_ERR_IOERROR;
     }
 
@@ -683,7 +668,6 @@ EXPORT int
 dwg_write_file (const char *restrict filename, const Dwg_Data *restrict dwg)
 {
   FILE *fh;
-  struct_stat_t attrib;
   Bit_Chain dat = { 0 };
   int error = 0;
 
@@ -704,26 +688,18 @@ dwg_write_file (const char *restrict filename, const Dwg_Data *restrict dwg)
 
   dat.size = 0;
 
+  // create the output file, never overwrite it (nor follow a symlink)
+  fh = fopen_new (filename, "w+b");
+  if (!fh)
+    {
+      if (errno == EEXIST)
+        LOG_ERROR ("The file already exists. We won't overwrite it.");
+      else
+        LOG_ERROR ("Failed to create the file: %s", filename);
+      return error | DWG_ERR_IOERROR;
+    }
 #  ifdef DWG_HAVE_MMAP
-  // try opening the output file in write mode
-  if (!stat (filename, &attrib)
-#    ifdef _WIN32
-      && strNE (filename, "NUL")
-#    else
-      && strNE (filename, "/dev/null")
-#    endif
-  )
-    {
-      LOG_ERROR ("The file already exists. We won't overwrite it.");
-      return error | DWG_ERR_IOERROR;
-    }
-
-  dat.fh = fopen (filename, "w+b");
-  if (!dat.fh)
-    {
-      LOG_ERROR ("Failed to create the file: %s", filename);
-      return error | DWG_ERR_IOERROR;
-    }
+  dat.fh = fh;
   error = dat_mmap_file (&dat, PROT_READ | PROT_WRITE);
   if (error)
     return error;
@@ -737,24 +713,12 @@ dwg_write_file (const char *restrict filename, const Dwg_Data *restrict dwg)
 #  ifdef IS_RELEASE
       if (dat.size > 0)
         error |= dat_unmap_file (&dat);
+#    ifndef DWG_HAVE_MMAP
+      fclose (fh);
+#    endif
       return error;
 #  endif
     }
-
-#  ifndef DWG_HAVE_MMAP
-  // try opening the output file in write mode
-  if (!stat (filename, &attrib)
-#    ifdef _WIN32
-      && strNE (filename, "NUL") && strNE (filename, "CON")
-#    else
-      && strNE (filename, "/dev/null") && strNE (filename, "/dev/stdout")
-#    endif
-  )
-    {
-      LOG_ERROR ("The file already exists. We won't overwrite it.");
-      return error | DWG_ERR_IOERROR;
-    }
-#  endif
 
 #  ifdef DWG_HAVE_MMAP
   // shrink the file to the final size, like the heap fwrite() did: the
@@ -775,10 +739,10 @@ dwg_write_file (const char *restrict filename, const Dwg_Data *restrict dwg)
     }
   dat_unmap_file (&dat);
 #  else
-  fh = fopen (filename, "wb");
-  if (!fh || !dat.chain)
+  if (!dat.chain)
     {
       LOG_ERROR ("Failed to create the file: %s", filename);
+      fclose (fh);
       return error | DWG_ERR_IOERROR;
     }
   // Write the data into the file
@@ -811,7 +775,6 @@ static int
 dwg_write_stream_file (const char *restrict filename,
                        const Dwg_Data *restrict dwg, const int fmt)
 {
-  struct_stat_t attrib;
   Bit_Chain dat = { 0 };
   int error;
 
@@ -823,21 +786,13 @@ dwg_write_stream_file (const char *restrict filename,
   dat.from_version = (Dwg_Version_Type)dwg->header.from_version;
   dat.codepage = dwg->header.codepage;
 
-  if (!stat (filename, &attrib)
-#  ifdef _WIN32
-      && strNE (filename, "NUL") && strNE (filename, "CON")
-#  else
-      && strNE (filename, "/dev/null") && strNE (filename, "/dev/stdout")
-#  endif
-  )
-    {
-      LOG_ERROR ("The file already exists. We won't overwrite it.");
-      return DWG_ERR_IOERROR;
-    }
-  dat.fh = fopen (filename, "wb");
+  dat.fh = fopen_new (filename, "wb");
   if (!dat.fh)
     {
-      LOG_ERROR ("Failed to create the file: %s", filename);
+      if (errno == EEXIST)
+        LOG_ERROR ("The file already exists. We won't overwrite it.");
+      else
+        LOG_ERROR ("Failed to create the file: %s", filename);
       return DWG_ERR_IOERROR;
     }
 
@@ -2445,7 +2400,7 @@ dwg_obj_is_3dsolid (const Dwg_Object *obj)
                  || type == DWG_TYPE_BODY || type == DWG_TYPE_EXTRUDEDSURFACE
                  || type == DWG_TYPE_LOFTEDSURFACE
                  || type == DWG_TYPE_NURBSURFACE
-                 || type == DWG_TYPE_PLANESURFACE
+                 || type == DWG_TYPE_PLANESURFACE || type == DWG_TYPE_SURFACE
                  || type == DWG_TYPE_REVOLVEDSURFACE
                  || type == DWG_TYPE_SWEPTSURFACE));
 }
@@ -2512,6 +2467,8 @@ dwg_obj_is_acsh (const Dwg_Object *obj)
               || type == DWG_TYPE_ACSH_PYRAMID_CLASS
               || type == DWG_TYPE_ACSH_REVOLVE_CLASS
               || type == DWG_TYPE_ACSH_SPHERE_CLASS
+              || type == DWG_TYPE_ACSH_SUBENT_COLOR_CLASS
+              || type == DWG_TYPE_ACSH_SUBENT_MATERIAL_CLASS
               || type == DWG_TYPE_ACSH_SWEEP_CLASS
               || type == DWG_TYPE_ACSH_TORUS_CLASS
               || type == DWG_TYPE_ACSH_WEDGE_CLASS));
@@ -3472,9 +3429,9 @@ dwg_find_tablehandle (Dwg_Data *restrict dwg, const char *restrict name,
   Dwg_Object_APPID_CONTROL *_obj; // just some random generic type
   Dwg_Header_Variables *vars = &dwg->header_vars;
 
-  loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
   if (!dwg || !name || !table)
     return NULL;
+  loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
   // look for the _CONTROL table, and search for name in all entries
   ctrl = dwg_ctrl_table (dwg, table);
   if (strEQc (table, "LTYPE"))
@@ -3515,6 +3472,8 @@ dwg_find_tablehandle (Dwg_Data *restrict dwg, const char *restrict name,
                  obj->name, table);
       return NULL;
     }
+  if (!obj->tio.object || !obj->tio.object->tio.APPID_CONTROL)
+    return NULL;
   _obj = obj->tio.object->tio.APPID_CONTROL; // just random type
   if (strEQc (table, "APPID"))
     {
@@ -3526,6 +3485,15 @@ dwg_find_tablehandle (Dwg_Data *restrict dwg, const char *restrict name,
       dwg_dynapi_entity_value (_obj, obj->name, "num_entries", &num_entries,
                                NULL);
       dwg_dynapi_entity_value (_obj, obj->name, "entries", &hdlv, NULL);
+    }
+  // the two spaces are not in the entries
+  if (obj->fixedtype == DWG_TYPE_BLOCK_CONTROL)
+    {
+      const Dwg_Object_BLOCK_CONTROL *bc = obj->tio.object->tio.BLOCK_CONTROL;
+      if (bc->model_space && !strcasecmp (name, "*Model_Space"))
+        return bc->model_space;
+      if (bc->paper_space && !strcasecmp (name, "*Paper_Space"))
+        return bc->paper_space;
     }
   if (!num_entries)
     return NULL;
@@ -3548,7 +3516,9 @@ dwg_find_tablehandle (Dwg_Data *restrict dwg, const char *restrict name,
       LOG_INSANE ("%s.entries[%u/%u]: resolve_handle " FORMAT_HV "\n",
                   obj->name, i, num_entries, hdlv[i]->absolute_ref);
       hobj = dwg_resolve_handle (dwg, hdlv[i]->absolute_ref);
-      if (!hobj || !hobj->tio.object || !hobj->tio.object->tio.APPID)
+      // an entry may be the handle of an entity, which is no table record
+      if (!hobj || hobj->supertype != DWG_SUPERTYPE_OBJECT || !hobj->tio.object
+          || !hobj->tio.object->tio.APPID)
         continue;
       _o = hobj->tio.object->tio.APPID;
       ok = dwg_dynapi_entity_utf8text (_o, hobj->name, "name", &hdlname,
@@ -3601,7 +3571,9 @@ dwg_find_tablehandle (Dwg_Data *restrict dwg, const char *restrict name,
       if (!hdlv[i])
         continue;
       hobj = dwg_resolve_handle (dwg, hdlv[i]->absolute_ref);
-      if (!hobj || !hobj->tio.object || !hobj->tio.object->tio.APPID)
+      // an entry may be the handle of an entity, which is no table record
+      if (!hobj || hobj->supertype != DWG_SUPERTYPE_OBJECT || !hobj->tio.object
+          || !hobj->tio.object->tio.APPID)
         continue;
       _o = hobj->tio.object->tio.APPID;
       ok = dwg_dynapi_entity_utf8text (_o, hobj->name, "name", &hdlname,
@@ -3777,7 +3749,9 @@ dwg_handle_name (Dwg_Data *restrict dwg, const char *restrict table,
       if (!hdlv[i])
         continue;
       hobj = dwg_resolve_handle (dwg, hdlv[i]->absolute_ref);
-      if (!hobj || !hobj->tio.object || !hobj->tio.object->tio.APPID)
+      // an entry may be the handle of an entity, which is no table record
+      if (!hobj || hobj->supertype != DWG_SUPERTYPE_OBJECT || !hobj->tio.object
+          || !hobj->tio.object->tio.APPID)
         continue;
       if (dwg->header.from_version > R_12)
         {
@@ -5255,5 +5229,661 @@ dwg_proxy_graphics (const Dwg_Object_Entity *restrict ent,
     }
   *graphics = g;
   *num = n;
+  return 0;
+}
+
+/* The fields of a proxy object or entity */
+typedef struct
+{
+  BITCODE_BL class_id;
+  BITCODE_B *from_dxf;
+  BITCODE_B *raw_data; // PROXY_OBJECT only
+  BITCODE_BL *data_numbits;
+  BITCODE_BL *data_size;
+  BITCODE_RC **data;
+  BITCODE_BL *num_objids;
+  BITCODE_H **objids;
+} Proxy_Fields;
+
+static bool
+proxy_fields (const Dwg_Object *restrict obj, Proxy_Fields *restrict f)
+{
+  memset (f, 0, sizeof (Proxy_Fields));
+  if (!obj || !obj->parent)
+    return false;
+  if (obj->fixedtype == DWG_TYPE_PROXY_OBJECT
+      && obj->supertype == DWG_SUPERTYPE_OBJECT && obj->tio.object
+      && obj->tio.object->tio.PROXY_OBJECT)
+    {
+      Dwg_Object_PROXY_OBJECT *o = obj->tio.object->tio.PROXY_OBJECT;
+      f->class_id = o->class_id;
+      f->from_dxf = &o->from_dxf;
+      f->raw_data = &o->raw_data;
+      f->data_numbits = &o->data_numbits;
+      f->data_size = &o->data_size;
+      f->data = &o->data;
+      f->num_objids = &o->num_objids;
+      f->objids = &o->objids;
+      return true;
+    }
+  if (obj->fixedtype == DWG_TYPE_PROXY_ENTITY
+      && obj->supertype == DWG_SUPERTYPE_ENTITY && obj->tio.entity
+      && obj->tio.entity->tio.PROXY_ENTITY)
+    {
+      Dwg_Entity_PROXY_ENTITY *o = obj->tio.entity->tio.PROXY_ENTITY;
+      f->class_id = o->class_id;
+      f->from_dxf = &o->from_dxf;
+      f->data_numbits = &o->data_numbits;
+      f->data_size = &o->data_size;
+      f->data = &o->data;
+      f->num_objids = &o->num_objids;
+      f->objids = &o->objids;
+      return true;
+    }
+  return false;
+}
+
+/* The value type of a DXF group in the DXF format data of a proxy. It
+   differs from dwg_resbuf_value_type() of the XRECORD and EED groups: every
+   group which starts a point is a point, and its other coordinates are no
+   groups of their own.
+ */
+EXPORT Dwg_Resbuf_Value_Type
+dwg_proxy_dxf_value_type (short gc)
+{
+  if (gc < 0)
+    return DWG_VT_INVALID;
+  if (gc <= 9)
+    return DWG_VT_STRING;
+  if (gc <= 19)
+    return DWG_VT_POINT3D;
+  if (gc <= 59)
+    return DWG_VT_REAL; // 50-59 angles
+  if (gc <= 79)
+    return DWG_VT_INT16;
+  if (gc <= 89)
+    return DWG_VT_INVALID;
+  if (gc <= 99)
+    return DWG_VT_INT32;
+  if (gc <= 109)
+    return DWG_VT_STRING; // 100 subclass, 102 group, 105 handle
+  if (gc <= 119)
+    return DWG_VT_POINT3D;
+  if (gc <= 149)
+    return DWG_VT_REAL;
+  if (gc <= 159)
+    return DWG_VT_INVALID;
+  if (gc <= 169)
+    return DWG_VT_INT64;
+  if (gc <= 179)
+    return DWG_VT_INT16;
+  if (gc <= 209)
+    return DWG_VT_INVALID;
+  if (gc <= 219)
+    return DWG_VT_POINT3D;
+  if (gc <= 239)
+    return DWG_VT_REAL;
+  if (gc <= 269)
+    return DWG_VT_INVALID;
+  if (gc <= 279)
+    return DWG_VT_INT16;
+  if (gc <= 289)
+    return DWG_VT_INT8;
+  if (gc <= 299)
+    return DWG_VT_BOOL;
+  if (gc <= 309)
+    return DWG_VT_STRING;
+  if (gc <= 319)
+    return DWG_VT_BINARY;
+  if (gc <= 329)
+    return DWG_VT_HANDLE;
+  if (gc <= 369)
+    return DWG_VT_OBJECTID;
+  if (gc <= 389)
+    return DWG_VT_INT16;
+  if (gc <= 399)
+    return DWG_VT_HANDLE;
+  if (gc <= 409)
+    return DWG_VT_INT16;
+  if (gc <= 419)
+    return DWG_VT_STRING;
+  if (gc <= 429)
+    return DWG_VT_INT32;
+  if (gc <= 439)
+    return DWG_VT_STRING;
+  if (gc <= 459)
+    return DWG_VT_INT32;
+  if (gc <= 469)
+    return DWG_VT_REAL;
+  if (gc <= 479)
+    return DWG_VT_STRING;
+  if (gc <= 481)
+    return DWG_VT_HANDLE;
+  if (gc < 999)
+    return DWG_VT_INVALID;
+  if (gc == 1004)
+    return DWG_VT_BINARY;
+  if (gc <= 1009)
+    return DWG_VT_STRING; // 999 comment, 1005 handle
+  if (gc <= 1013)
+    return DWG_VT_POINT3D;
+  if (gc <= 1059)
+    return DWG_VT_REAL;
+  if (gc <= 1070)
+    return DWG_VT_INT16;
+  if (gc == 1071)
+    return DWG_VT_INT32;
+  return DWG_VT_INVALID;
+}
+
+EXPORT void
+dwg_free_proxy_dxf (Dwg_Resbuf *rbuf)
+{
+  while (rbuf)
+    {
+      Dwg_Resbuf *next = rbuf->nextrb;
+      const Dwg_Resbuf_Value_Type type = dwg_proxy_dxf_value_type (rbuf->type);
+      if (type == DWG_VT_STRING || type == DWG_VT_BINARY)
+        free (rbuf->value.str.u.data);
+      free (rbuf);
+      rbuf = next;
+    }
+}
+
+/* The DXF format data of a proxy (from_dxf 1): the type of the proxy as BL
+   (498 or 499), the class number as BL, and then each DXF group of the
+   object after its handle and owner: the code as BS, and the value by the
+   type of its code. A string as T (r2007+ in the string stream of the object,
+   after the "cn:" class name), a point as 3BD, a real as BD (an angle in
+   radians), an int16, int8 and bool as BS, an int32 as BL, an int64 as BLL, a
+   binary chunk as BS length and the bytes. A handle has no value there, they
+   are the objids in the handle stream, in the order of the groups. The code 0
+   ends the groups.
+ */
+EXPORT Dwg_Resbuf *
+dwg_decode_proxy_dxf (const Dwg_Object *restrict obj, int *restrict error)
+{
+  Proxy_Fields f;
+  Bit_Chain dat = EMPTY_CHAIN (0);
+  Bit_Chain str = EMPTY_CHAIN (0);
+  const Dwg_Data *dwg;
+  Dwg_Resbuf *root = NULL, *last = NULL;
+  size_t end, str_end = 0;
+  BITCODE_BL numbits, proxy_id, class_id, objid = 0;
+  bool has_str_stream;
+  int err = 0;
+
+  if (error)
+    *error = 0;
+  if (!proxy_fields (obj, &f))
+    {
+      if (error)
+        *error = DWG_ERR_INVALIDTYPE;
+      return NULL;
+    }
+  dwg = obj->parent;
+  loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
+  numbits = *f.data_numbits;
+  if (!*f.from_dxf || !*f.data || numbits < 4)
+    {
+      if (error)
+        *error = DWG_ERR_INVALIDTYPE;
+      return NULL;
+    }
+  // the data is in the format of the DWG it came from
+  dat.chain = *f.data;
+  dat.size = ((size_t)numbits + 7) / 8;
+  dat.version = dat.from_version = dwg->header.from_version;
+  dat.opts = dwg->opts & DWG_OPTS_LOGLEVEL;
+  dat.codepage = dwg->header.codepage;
+  end = numbits;
+  has_str_stream = dat.from_version >= R_2007;
+  if (has_str_stream)
+    {
+      // the string stream is at the end, before its size and the flag
+      bit_set_position (&dat, numbits - 1);
+      if (bit_read_B (&dat))
+        {
+          size_t pos;
+          BITCODE_RL size;
+          if (numbits < 17)
+            goto invalid;
+          pos = numbits - 17;
+          bit_set_position (&dat, pos);
+          size = bit_read_RS (&dat);
+          if (size & 0x8000)
+            {
+              if (pos < 16)
+                goto invalid;
+              pos -= 16;
+              bit_set_position (&dat, pos);
+              size = (size & 0x7fff) | ((BITCODE_RL)bit_read_RS (&dat) << 15);
+            }
+          if (size > pos)
+            goto invalid;
+          str = dat;
+          bit_set_position (&str, pos - size);
+          str_end = pos;
+          end = pos - size;
+        }
+      else
+        end = numbits - 1;
+      bit_set_position (&dat, 0);
+      if (str_end)
+        { // the "cn:" class name of the proxy itself
+          BITCODE_TU cn = bit_read_TU (&str);
+          free (cn);
+        }
+    }
+  proxy_id = bit_read_BL (&dat);
+  class_id = bit_read_BL (&dat);
+  if ((proxy_id != DWG_TYPE_PROXY_ENTITY && proxy_id != DWG_TYPE_PROXY_OBJECT)
+      || bit_position (&dat) > end)
+    {
+      LOG_ERROR ("Invalid DXF data of the proxy " FORMAT_HV
+                 ": type " FORMAT_BL,
+                 obj->handle.value, proxy_id);
+      goto invalid;
+    }
+  LOG_TRACE ("proxy dxf: proxy_id " FORMAT_BL ", class_id " FORMAT_BL "\n",
+             proxy_id, class_id);
+
+  while (bit_position (&dat) + 2 <= end)
+    {
+      Dwg_Resbuf *rb;
+      const BITCODE_BS code = bit_read_BS (&dat);
+      if (!code)
+        break;
+      rb = (Dwg_Resbuf *)calloc (1, sizeof (Dwg_Resbuf));
+      if (!rb)
+        {
+          err = DWG_ERR_OUTOFMEM;
+          goto fail;
+        }
+      rb->type = (short)code;
+      if (last)
+        last->nextrb = rb;
+      else
+        root = rb;
+      last = rb;
+      switch (dwg_proxy_dxf_value_type (rb->type))
+        {
+        case DWG_VT_STRING:
+          if (has_str_stream)
+            {
+              if (str_end && bit_position (&str) < str_end)
+                {
+                  BITCODE_TU ws = bit_read_TU (&str);
+                  const size_t len = ws ? bit_wcs2len (ws) : 0;
+                  rb->value.str.u.wdata = ws;
+                  rb->value.str.size
+                      = len > 0xffff ? 0xffff : (unsigned short)len;
+                }
+              rb->value.str.is_tu = 1;
+              if (loglevel >= 3)
+                {
+                  char *u8 = rb->value.str.u.wdata
+                                 ? bit_TU_to_utf8 (rb->value.str.u.wdata)
+                                 : NULL;
+                  LOG_TRACE ("proxy dxf: %d \"%s\"\n", rb->type, u8 ? u8 : "");
+                  free (u8);
+                }
+            }
+          else
+            {
+              BITCODE_TV s = bit_read_TV (&dat);
+              if (s)
+                {
+                  const size_t len = s->len > 0xffff ? 0xffff : s->len;
+                  rb->value.str.u.data = (char *)malloc (len + 1);
+                  if (!rb->value.str.u.data)
+                    {
+                      free (s);
+                      err = DWG_ERR_OUTOFMEM;
+                      goto fail;
+                    }
+                  memcpy (rb->value.str.u.data, s->str, len);
+                  rb->value.str.u.data[len] = '\0';
+                  rb->value.str.size = (unsigned short)len;
+                  free (s);
+                }
+              rb->value.str.codepage = dat.codepage & 0x7fff;
+              LOG_TRACE ("proxy dxf: %d \"%s\"\n", rb->type,
+                         rb->value.str.u.data ? rb->value.str.u.data : "");
+            }
+          break;
+        case DWG_VT_POINT3D:
+          rb->value.pt[0] = bit_read_BD (&dat);
+          rb->value.pt[1] = bit_read_BD (&dat);
+          rb->value.pt[2] = bit_read_BD (&dat);
+          LOG_TRACE ("proxy dxf: %d (%f, %f, %f)\n", rb->type, rb->value.pt[0],
+                     rb->value.pt[1], rb->value.pt[2]);
+          break;
+        case DWG_VT_REAL:
+          rb->value.dbl = bit_read_BD (&dat);
+          if (rb->type >= 50 && rb->type <= 59) // an angle
+            rb->value.dbl = rad2deg (rb->value.dbl);
+          LOG_TRACE ("proxy dxf: %d %f\n", rb->type, rb->value.dbl);
+          break;
+        case DWG_VT_INT16:
+          rb->value.i16 = (short)bit_read_BS (&dat);
+          LOG_TRACE ("proxy dxf: %d %d\n", rb->type, (int)rb->value.i16);
+          break;
+        case DWG_VT_INT8:
+        case DWG_VT_BOOL:
+          rb->value.i8 = (char)bit_read_BS (&dat);
+          LOG_TRACE ("proxy dxf: %d %d\n", rb->type,
+                     (int)(signed char)rb->value.i8);
+          break;
+        case DWG_VT_INT32:
+          rb->value.i32 = (int)bit_read_BL (&dat);
+          LOG_TRACE ("proxy dxf: %d %d\n", rb->type, rb->value.i32);
+          break;
+        case DWG_VT_INT64:
+          rb->value.i64 = bit_read_BLL (&dat);
+          LOG_TRACE ("proxy dxf: %d " FORMAT_BLL "\n", rb->type,
+                     rb->value.i64);
+          break;
+        case DWG_VT_BINARY:
+          {
+            const BITCODE_BS len = bit_read_BS (&dat);
+            if (bit_position (&dat) + (size_t)len * 8 > end)
+              goto invalid;
+            if (len)
+              {
+                rb->value.str.u.data = (char *)bit_read_TF (&dat, len);
+                if (!rb->value.str.u.data)
+                  goto invalid;
+              }
+            rb->value.str.size = len;
+            LOG_TRACE ("proxy dxf: %d binary[%u]\n", rb->type, (unsigned)len);
+          }
+          break;
+        case DWG_VT_HANDLE:
+        case DWG_VT_OBJECTID:
+          // in the order of the groups. Some writers omit the 320 and 390
+          if (*f.objids && objid < *f.num_objids)
+            {
+              const BITCODE_H ref = (*f.objids)[objid++];
+              if (ref)
+                rb->value.absref = ref->absolute_ref ? ref->absolute_ref
+                                                     : ref->handleref.value;
+            }
+          LOG_TRACE ("proxy dxf: %d " FORMAT_HV "\n", rb->type,
+                     rb->value.absref);
+          break;
+        case DWG_VT_INVALID:
+        default:
+          LOG_ERROR ("Invalid DXF code %d in the proxy " FORMAT_HV, rb->type,
+                     obj->handle.value);
+          goto invalid;
+        }
+      if (bit_position (&dat) > end)
+        goto invalid;
+    }
+  return root;
+
+invalid:
+  err = DWG_ERR_VALUEOUTOFBOUNDS;
+fail:
+  dwg_free_proxy_dxf (root);
+  if (error)
+    *error = err;
+  return NULL;
+}
+
+/* The DXF format data of a proxy for the DXF groups, in the format of the
+   DWG version. With objids also the handles of the groups.
+   A text is UTF-8, or with is_tu wide, or in its codepage.
+ */
+static int
+proxy_dxf_bits (const Dwg_Object *restrict obj,
+                const Dwg_Resbuf *restrict rbuf,
+                const Dwg_Version_Type version, Bit_Chain *restrict out,
+                BITCODE_H **restrict objidsp, BITCODE_BL *restrict num_objidsp)
+{
+  Proxy_Fields f;
+  Bit_Chain dat = EMPTY_CHAIN (0);
+  Bit_Chain str = EMPTY_CHAIN (0);
+  Dwg_Data *dwg;
+  const Dwg_Resbuf *rb;
+  BITCODE_H *objids = NULL;
+  BITCODE_BL num_objids = 0;
+  bool has_str_stream;
+  int error = 0;
+
+  if (!proxy_fields (obj, &f))
+    return DWG_ERR_INVALIDTYPE;
+  dwg = obj->parent;
+  loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
+  dat.version = dat.from_version = version;
+  dat.opts = dwg->opts & DWG_OPTS_LOGLEVEL;
+  dat.codepage = dwg->header.codepage;
+  bit_chain_init (&dat, 64);
+  if (!dat.chain)
+    return DWG_ERR_OUTOFMEM;
+  has_str_stream = dat.from_version >= R_2007;
+  if (has_str_stream)
+    {
+      const BITCODE_BL i = f.class_id - 500;
+      char name[256];
+      BITCODE_T cn;
+      str.version = str.from_version = dat.version;
+      str.opts = dat.opts;
+      str.codepage = dat.codepage;
+      bit_chain_init (&str, 64);
+      if (!str.chain)
+        {
+          bit_chain_free (&dat);
+          return DWG_ERR_OUTOFMEM;
+        }
+      // the name of the proxy itself
+      strcpy (name, "cn:");
+      if (f.class_id >= 500 && i < dwg->num_classes && dwg->dwg_class
+          && dwg->dwg_class[i].cppname)
+        {
+          char *u8 = bit_T_to_utf8 (dwg->dwg_class[i].cppname);
+          if (u8)
+            {
+              strncat (name, u8, sizeof (name) - 4);
+              bit_free_T_utf8 (u8, dwg->dwg_class[i].cppname);
+            }
+        }
+      cn = bit_utf8_to_T (name);
+      bit_write_T (&str, cn);
+      free (cn);
+    }
+  bit_write_BL (&dat, obj->fixedtype == DWG_TYPE_PROXY_ENTITY
+                          ? (BITCODE_BL)DWG_TYPE_PROXY_ENTITY
+                          : (BITCODE_BL)DWG_TYPE_PROXY_OBJECT);
+  bit_write_BL (&dat, f.class_id);
+
+  for (rb = rbuf; rb; rb = rb->nextrb)
+    {
+      const Dwg_Resbuf_Value_Type type = dwg_proxy_dxf_value_type (rb->type);
+      if (type == DWG_VT_INVALID || rb->type <= 0)
+        {
+          LOG_ERROR ("Invalid DXF code %d for the proxy " FORMAT_HV, rb->type,
+                     obj->handle.value);
+          error = DWG_ERR_INVALIDTYPE;
+          goto fail;
+        }
+      bit_write_BS (&dat, (BITCODE_BS)rb->type);
+      switch (type)
+        {
+        case DWG_VT_STRING:
+          {
+            BITCODE_T s;
+            if (rb->value.str.is_tu)
+              s = bit_TU_to_T (rb->value.str.u.wdata);
+            else if (rb->value.str.codepage)
+              s = bit_TV_to_T (rb->value.str.u.data ? rb->value.str.u.data
+                                                    : "",
+                               (BITCODE_RS)rb->value.str.codepage);
+            else
+              s = bit_utf8_to_T (rb->value.str.u.data ? rb->value.str.u.data
+                                                      : "");
+            bit_write_T (has_str_stream ? &str : &dat, s);
+            free (s);
+          }
+          break;
+        case DWG_VT_POINT3D:
+          bit_write_BD (&dat, rb->value.pt[0]);
+          bit_write_BD (&dat, rb->value.pt[1]);
+          bit_write_BD (&dat, rb->value.pt[2]);
+          break;
+        case DWG_VT_REAL:
+          if (rb->type >= 50 && rb->type <= 59) // an angle
+            bit_write_BD (&dat, deg2rad (rb->value.dbl));
+          else
+            bit_write_BD (&dat, rb->value.dbl);
+          break;
+        case DWG_VT_INT16:
+          bit_write_BS (&dat, (BITCODE_BS)rb->value.i16);
+          break;
+        case DWG_VT_INT8:
+        case DWG_VT_BOOL:
+          bit_write_BS (&dat, (BITCODE_BS)(short)(signed char)rb->value.i8);
+          break;
+        case DWG_VT_INT32:
+          bit_write_BL (&dat, (BITCODE_BL)rb->value.i32);
+          break;
+        case DWG_VT_INT64:
+          bit_write_BLL (&dat, rb->value.i64);
+          break;
+        case DWG_VT_BINARY:
+          {
+            const unsigned short len
+                = rb->value.str.u.data ? rb->value.str.size : 0;
+            bit_write_BS (&dat, len);
+            for (unsigned short k = 0; k < len; k++)
+              bit_write_RC (&dat, (BITCODE_RC)rb->value.str.u.data[k]);
+          }
+          break;
+        case DWG_VT_HANDLE:
+        case DWG_VT_OBJECTID:
+          {
+            // soft pointer 330, hard pointer 340, soft owner 350, hard
+            // owner 360. The others are pointers.
+            const BITCODE_RC code = rb->type >= 360 && rb->type <= 369   ? 3
+                                    : rb->type >= 350 && rb->type <= 359 ? 2
+                                    : rb->type >= 340 && rb->type <= 349 ? 5
+                                    : rb->type >= 390 && rb->type <= 399 ? 5
+                                                                         : 4;
+            BITCODE_H *tmp;
+            if (!objidsp)
+              break;
+            tmp = (BITCODE_H *)realloc (objids, ((size_t)num_objids + 1)
+                                                    * sizeof (BITCODE_H));
+            if (!tmp)
+              {
+                error = DWG_ERR_OUTOFMEM;
+                goto fail;
+              }
+            objids = tmp;
+            objids[num_objids++]
+                = dwg_add_handleref (dwg, code, rb->value.absref, NULL);
+          }
+          break;
+        case DWG_VT_INVALID:
+        default:
+          break;
+        }
+    }
+  bit_write_BS (&dat, 0);
+  if (has_str_stream)
+    {
+      const size_t size = bit_position (&str);
+      bit_write_bits (&dat, str.chain, size);
+      if (size > 0x7fff)
+        {
+          bit_write_RS (&dat, (BITCODE_RS)(size >> 15));
+          bit_write_RS (&dat, (BITCODE_RS)((size & 0x7fff) | 0x8000));
+        }
+      else
+        bit_write_RS (&dat, (BITCODE_RS)size);
+      bit_write_B (&dat, 1);
+      bit_chain_free (&str);
+    }
+  if (bit_position (&dat) > 0xffffffffUL)
+    {
+      error = DWG_ERR_VALUEOUTOFBOUNDS;
+      goto fail;
+    }
+  *out = dat;
+  if (objidsp)
+    {
+      *objidsp = objids;
+      *num_objidsp = num_objids;
+    }
+  return 0;
+
+fail:
+  free (objids);
+  bit_chain_free (&dat);
+  if (str.chain)
+    bit_chain_free (&str);
+  return error;
+}
+
+/* Sets the data and the objids of the proxy to the DXF groups, see
+   dwg_decode_proxy_dxf(), and from_dxf to 1.
+ */
+EXPORT int
+dwg_encode_proxy_dxf (Dwg_Object *restrict obj,
+                      const Dwg_Resbuf *restrict rbuf)
+{
+  Proxy_Fields f;
+  Bit_Chain dat = EMPTY_CHAIN (0);
+  BITCODE_H *objids = NULL;
+  BITCODE_BL num_objids = 0, numbits;
+  Dwg_Version_Type version;
+  int error;
+
+  if (!proxy_fields (obj, &f))
+    return DWG_ERR_INVALIDTYPE;
+  // in the format of the source DWG, as all proxy data
+  version = obj->parent->header.from_version;
+  error = proxy_dxf_bits (obj, rbuf, version, &dat, &objids, &num_objids);
+  if (error)
+    return error;
+  numbits = (BITCODE_BL)bit_position (&dat);
+  free (*f.data);
+  *f.data = dat.chain;
+  *f.data_numbits = numbits;
+  *f.data_size = (numbits + 7) / 8;
+  *f.from_dxf = 1;
+  if (f.raw_data)
+    *f.raw_data = version >= R_2007;
+  free (*f.objids);
+  *f.objids = objids;
+  *f.num_objids = num_objids;
+  return 0;
+}
+
+/* The DXF format data of the proxy in the format of another DWG version:
+   the texts are in the data until r2004, and in a string stream after it
+   since r2007. Returns the new data, to be freed, and its size in bits.
+ */
+EXPORT int
+dwg_proxy_dxf_data (const Dwg_Object *restrict obj,
+                    const Dwg_Version_Type version,
+                    BITCODE_RC **restrict datap, BITCODE_BL *restrict numbitsp)
+{
+  Bit_Chain dat = EMPTY_CHAIN (0);
+  Dwg_Resbuf *rbuf;
+  int error = 0;
+
+  if (!datap || !numbitsp)
+    return DWG_ERR_INVALIDTYPE;
+  rbuf = dwg_decode_proxy_dxf (obj, &error);
+  if (error)
+    return error;
+  error = proxy_dxf_bits (obj, rbuf, version, &dat, NULL, NULL);
+  dwg_free_proxy_dxf (rbuf);
+  if (error)
+    return error;
+  *datap = dat.chain;
+  *numbitsp = (BITCODE_BL)bit_position (&dat);
   return 0;
 }

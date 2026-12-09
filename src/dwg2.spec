@@ -25,13 +25,13 @@
 DWG_OBJECT (GEODATA)
 
   SUBCLASS (AcDbGeoData)
+#if defined(IS_ENCODER) || defined(IS_DXF)
+  // The layout follows the version written: class version 1 for r2009, 2 for
+  // r2010 (default), 3 for r2013 (same as r2010)
+  dwg_convert_GEODATA (_obj, dat->version);
+#endif
   UNTIL (R_2007) // r2009, class_version 1 really
     {
-      // 1 for r2009, 2 for r2010 (default), 3 for r2013 (same as r2010)
-      ENCODER {
-        _obj->class_version = 1;
-        _obj->scale_vec.x = _obj->scale_vec.y = _obj->scale_vec.z = 1.0;
-      }
       FIELD_BL (class_version, 90);
       DXF { FIELD_BS (coord_type, 70); }
       FIELD_HANDLE (host_block, 4, 330);
@@ -42,8 +42,8 @@ DWG_OBJECT (GEODATA)
       FIELD_3BD (design_pt, 10);
       FIELD_3BD (obs_pt, 11);    // always 0,0,0
       FIELD_3BD (up_dir, 210);
-      // TODO compute if downgrading
-      FIELD_BD (north_dir_angle_deg, 52);
+      // in radians, clockwise from the y axis. The DXF has degrees
+      FIELD_BD (north_dir_angle_rad, 52);
       FIELD_3BD_1 (scale_vec, 43); // always 1,1,1
 
       FIELD_T (coord_system_def, 301); // & 303 if too long
@@ -54,10 +54,7 @@ DWG_OBJECT (GEODATA)
     }
   else // r2010+
     {
-      IF_ENCODE_FROM_EARLIER {
-        _obj->class_version = dat->version >= R_2013 ? 3 : 2;
-      }
-      FIELD_BL (class_version, 90); // TODO set by dwgversion 2 or 3
+      FIELD_BL (class_version, 90);
       FIELD_HANDLE (host_block, 4, 330);
       FIELD_BS (coord_type, 70); // 0 unknown, 1 local grid, 2 projected grid,
                                  // 3 geographic (defined by latitude/longitude) (default)
@@ -68,7 +65,6 @@ DWG_OBJECT (GEODATA)
       FIELD_BD (unit_scale_vert, 41);   // 0xffffffff
       FIELD_BL (units_value_vert, 92);  // vert_units
       FIELD_3BD (up_dir, 210);
-      // TODO compute if upgrading
       FIELD_2RD (north_dir, 12); // obsolete: 1,1
       // Civil3D fields:
       FIELD_BL (scale_est, 95); // None = 1 (default: ScaleEstMethodUnity),
@@ -90,8 +86,20 @@ DWG_OBJECT (GEODATA)
   VALUEOUTOFBOUNDS (num_geomesh_pts, 50000)
   REPEAT_N (FIELD_VALUE (num_geomesh_pts), geomesh_pts, Dwg_GEODATA_meshpt)
   REPEAT_BLOCK
-      SUB_FIELD_2RD (geomesh_pts[rcount1],source_pt, 13);
-      SUB_FIELD_2RD (geomesh_pts[rcount1],dest_pt, 14);
+#ifdef IS_DXF
+      // class version 1 has them at 12 and 13, so that the 14 of the civil
+      // data below is no mesh point
+      if (dat->version <= R_2007)
+        {
+          SUB_FIELD_2RD (geomesh_pts[rcount1],source_pt, 12);
+          SUB_FIELD_2RD (geomesh_pts[rcount1],dest_pt, 13);
+        }
+      else
+#endif
+        {
+          SUB_FIELD_2RD (geomesh_pts[rcount1],source_pt, 13);
+          SUB_FIELD_2RD (geomesh_pts[rcount1],dest_pt, 14);
+        }
   END_REPEAT_BLOCK
   END_REPEAT (geomesh_pts);
   FIELD_BL (num_geomesh_faces, 96);
@@ -106,9 +114,8 @@ DWG_OBJECT (GEODATA)
 
   UNTIL (R_2007) // r2009, class_version 1
     {
-      ENCODER {
-        _obj->ref_pt2d.x = _obj->ref_pt.y; _obj->ref_pt2d.y = _obj->ref_pt.x;
-      }
+      // Other writers have this block in the DXF also, only for this class
+      // version
       DXF { VALUE_TFF ("CIVIL3D_DATA_BEGIN", 3); }
       FIELD_B (has_civil_data, 0); // 1
       FIELD_B (obsolete_false, 292); // 0
@@ -116,11 +123,16 @@ DWG_OBJECT (GEODATA)
       FIELD_2RD (ref_pt2d, 15);
       FIELD_BL (unknown1, 93); // always 0
       FIELD_BL (unknown2, 94); // always 0
-      FIELD_B (unknown_b, 293); // 0
+      DXF { FIELD_B (unknown_b, 293); } // 0
       FIELD_2RD (zero1, 16);   // always origin (0,0)
       FIELD_2RD (zero2, 17);
-      FIELD_B (unknown_b, 0); // 0
-      FIELD_BD (north_dir_angle_deg, 54);
+      FIELD_B (unknown_b, 0); // 0. only this one in the DWG
+      // in degrees, not converted for the DXF
+      DXF { VALUE_RD (_obj->north_dir_angle_deg, 54); }
+      else
+        {
+          FIELD_BD (north_dir_angle_deg, 54);
+        }
       FIELD_BD (north_dir_angle_rad, 140);
       FIELD_BL (scale_est, 95);
       FIELD_BD (user_scale_factor, 141);
@@ -1328,7 +1340,7 @@ DWG_OBJECT (XRECORD)
 #endif
 #ifdef IS_DXF
   if (FIELD_VALUE (objid_handles)) {
-    REPEAT (num_objid_handles, objid_handles, T)
+    REPEAT (num_objid_handles, objid_handles, BITCODE_H)
       VALUE_HANDLE (_obj->objid_handles[rcount1], objid_handles, 4, 340);
     END_REPEAT (objid_handles)
   }
@@ -1361,6 +1373,10 @@ DWG_OBJECT (VBA_PROJECT)
 
   SINCE (R_2000b) {
     SUBCLASS (AcDbVbaProject)
+    ENCODER {
+      if (!FIELD_VALUE (data)) // an imported size without its data
+        FIELD_VALUE (data_size) = 0;
+    }
 #ifndef IS_JSON
     FIELD_BL (data_size, 90);
 #endif
@@ -1759,7 +1775,7 @@ DWG_ENTITY (WIPEOUT)
   // this must be an exact copy of AcDbRasterImage
   FIELD_BL (class_version, 90);
   VALUEOUTOFBOUNDS (class_version, 10)
-  FIELD_3DPOINT (pt0, 10);
+  FIELD_3DPOINT (origin, 10);
   FIELD_3DPOINT (uvec, 11);
   FIELD_3DPOINT (vvec, 12);
   FIELD_2RD (image_size, 13); //2RD or 2BD? unknown says 2BD
@@ -1904,16 +1920,23 @@ DWG_ENTITY (SECTIONOBJECT)
   FIELD_3DPOINT_VECTOR (blverts, num_blverts, 12);
 
   COMMON_ENTITY_HANDLE_DATA;
-  FIELD_HANDLE (section_settings, 5, 360);
+  FIELD_HANDLE (section_settings, 3, 360); // hard owner
 DWG_ENTITY_END
 
 DWG_OBJECT (SECTION_MANAGER)
   //HANDLE_UNKNOWN_BITS
   SUBCLASS (AcDbSectionManager)
+  // set when the list of sections is not stored
   FIELD_B (is_live, 70);
-  FIELD_BS (num_sections, 90);
+  if (!FIELD_VALUE (is_live))
+    {
+      FIELD_BL (num_sections, 90);
+    }
   START_OBJECT_HANDLE_STREAM;
-  HANDLE_VECTOR (sections, num_sections, 5, 330);
+  if (!FIELD_VALUE (is_live))
+    {
+      HANDLE_VECTOR (sections, num_sections, 4, 330);
+    }
 DWG_OBJECT_END
 
 // Unstable
@@ -1936,25 +1959,25 @@ DWG_OBJECT (SECTION_SETTINGS)
       REPEAT2 (types[rcount1].num_geom, types[rcount1].geom, Dwg_SECTION_geometrysettings)
       REPEAT_BLOCK
           DXF { VALUE_TFF ("SectionGeometrySettings", 2); }
-          SUB_FIELD_BL (types[rcount1].geom[rcount2], num_geoms, 90);
-          SUB_FIELD_BL (types[rcount1].geom[rcount2], hexindex, 91);
+          // the type of the owning type settings, and which geometry: 1 the
+          // intersection boundary, 2 the intersection fill, 4 the background
+          // lines, 8 the foreground lines, 16 the curve tangency lines
+          SUB_FIELD_BL (types[rcount1].geom[rcount2], section_type, 90);
+          SUB_FIELD_BL (types[rcount1].geom[rcount2], geometry, 91);
           SUB_FIELD_BL (types[rcount1].geom[rcount2], flags, 92);
-          SUB_FIELD_CMC (types[rcount1].geom[rcount2], color, 62);
+          SUB_FIELD_CMTC (types[rcount1].geom[rcount2], color, 62);
           SUB_FIELD_T (types[rcount1].geom[rcount2], layer, 8);
           SUB_FIELD_T (types[rcount1].geom[rcount2], ltype, 6);
           SUB_FIELD_BD (types[rcount1].geom[rcount2], ltype_scale, 40);
           SUB_FIELD_T (types[rcount1].geom[rcount2], plotstyle, 1);
-          SINCE (R_2000b)
-            {
 #ifdef IS_DXF
-              VALUE_RSd ((BITCODE_BSd)_obj->types[rcount1].geom[rcount2].linewt, 370);
+          VALUE_RSd ((BITCODE_BSd)_obj->types[rcount1].geom[rcount2].linewt, 370);
 #else
-              SUB_FIELD_BLd (types[rcount1].geom[rcount2], linewt, 370);
+          SUB_FIELD_BLd (types[rcount1].geom[rcount2], linewt, 370);
 #endif
-            }
           SUB_FIELD_BS (types[rcount1].geom[rcount2], face_transparency, 70);
           SUB_FIELD_BS (types[rcount1].geom[rcount2], edge_transparency, 71);
-          SUB_FIELD_BS (types[rcount1].geom[rcount2], hatch_type, 72);
+          SUB_FIELD_BL (types[rcount1].geom[rcount2], hatch_type, 72);
           ENCODER {
             if (bit_empty_T (_obj->types[rcount1].geom[rcount2].hatch_pattern))
               {
@@ -1971,8 +1994,8 @@ DWG_OBJECT (SECTION_SETTINGS)
               }
           }
           SUB_FIELD_BD (types[rcount1].geom[rcount2], hatch_angle, 41);
-          SUB_FIELD_BD (types[rcount1].geom[rcount2], hatch_spacing, 42);
-          SUB_FIELD_BD (types[rcount1].geom[rcount2], hatch_scale, 43);
+          SUB_FIELD_BD (types[rcount1].geom[rcount2], hatch_scale, 42);
+          SUB_FIELD_BD (types[rcount1].geom[rcount2], hatch_spacing, 43);
           DXF { VALUE_TFF ("SectionGeometrySettingsEnd", 3); }
           SET_PARENT (types[rcount1].geom[rcount2], &_obj->types[rcount1]);
       END_REPEAT_BLOCK
@@ -3369,9 +3392,9 @@ DWG_OBJECT (ACSH_FILLET_CLASS)
   FIELD_BL (num_radiuses, 95);
   FIELD_VECTOR (radiuses, BD, num_radiuses, 41)
   FIELD_BL (num_startsetbacks, 96);
+  FIELD_VECTOR (startsetbacks, BD, num_startsetbacks, 42)
   FIELD_BL (num_endsetbacks, 97);
   FIELD_VECTOR (endsetbacks, BD, num_endsetbacks, 43)
-  FIELD_VECTOR (startsetbacks, BD, num_startsetbacks, 42)
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -3878,8 +3901,8 @@ DWG_OBJECT (BLOCKFLIPPARAMETER)
   FIELD_T (base_state_label, 307);
   FIELD_T (flipped_state_label, 308);
   FIELD_3BD (def_label_pt, 1012);
-  FIELD_BL (bl96, 96);
-  FIELD_T (tooltip, 309);
+  FIELD_BL (updated_flip_code, 96);
+  FIELD_T (updated_flip_name, 309);
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -3991,7 +4014,7 @@ DWG_OBJECT (BLOCKVISIBILITYPARAMETER)
   FIELD_B (is_initialized, 281);
   FIELD_T (blockvisi_name, 301);
   FIELD_T (blockvisi_desc, 302);
-  FIELD_B (unknown_bool, 91); // history_compression, history_required or is_visible?
+  FIELD_B (cur_state, 91);
   FIELD_BL (num_blocks, 93);
   HANDLE_VECTOR (blocks, num_blocks, 4, 331);
   FIELD_BL (num_states, 92);
@@ -4059,6 +4082,15 @@ DWG_OBJECT (EVALUATION_GRAPH)
 DWG_OBJECT_END
 
 DWG_ENTITY (PLANESURFACE)
+  ACTION_3DSOLID;
+  SUBCLASS (AcDbSurface);
+  FIELD_BS (u_isolines, 71);
+  FIELD_BS (v_isolines, 72);
+  COMMON_ENTITY_HANDLE_DATA;
+DWG_ENTITY_END
+
+// A plain AcDbSurface, with the layout of the PLANESURFACE
+DWG_ENTITY (SURFACE)
   ACTION_3DSOLID;
   SUBCLASS (AcDbSurface);
   FIELD_BS (u_isolines, 71);
@@ -4194,7 +4226,7 @@ DWG_OBJECT (PERSUBENTMGR)
   FIELD_BL (unknown_0, 90); //always 0
   FIELD_BL (unknown_2, 90); //always 2
 
-  FIELD_BL (unknown_bl1, 90);
+  FIELD_BL (last_step_id, 90);
   FIELD_BL (num_records, 90);
   REPEAT (num_records, records, Dwg_PERSUBENTMGR_Record)
   REPEAT_BLOCK
@@ -4555,43 +4587,56 @@ DWG_OBJECT_END
 
 // Class AcDbSweepOptions? UNSTABLE
 // dbSweepOptions.h dbsurf.h
-// The sweep profile: method (class version), the size in bits, the data.
-// The method 37 has no profile, but an ACIS (the 3DSOLID header acis_empty,
-// unknown, version, and the SAB, or the SAT in the DXF) instead. A second
-// profile is only there with a 93 (the path).
+// The profiles: the class id of the sweep entity, the method (92), and of
+// the path entity (93, 0 without a path). A curve (ARC 17, CIRCLE 18, LINE
+// 19, ..., LWPOLYLINE 77) follows with its size in bits and its data. Any
+// other entity (a REGION 37, a POLYLINE_3D 16) follows with its ACIS (the
+// 3DSOLID header acis_empty, unknown, version, and the SAB, or the SAT in
+// the DXF) instead.
 #define ACSH_SWEEP_profile_fields \
   FIELD_BL (method, 92); /* 77, 18 or 37 */ \
-  if (FIELD_VALUE (method) == 37) \
+  if (ACSH_IS_CURVE (FIELD_VALUE (method))) \
     { \
-      ACSH_DECODE_ACIS; \
-      ACSH_ENCODE_ACIS; \
-      ACSH_DXF_ACIS; \
-      FIELD_BL (shsw_bl93, 93); \
+      FIELD_BL (sweep_entity_size, 90); /* 744 */ \
+      VALUEOUTOFBOUNDS (sweep_entity_size, 8 * 65536); \
+      SurfaceBits (sweep_entity, sweep_entity_size); \
     } \
-  else \
+  else if (FIELD_VALUE (method)) \
     { \
-      FIELD_BL (shsw_text_size, 90); /* 744 */ \
-      VALUEOUTOFBOUNDS (shsw_text_size, 8 * 65536); \
-      SurfaceBits (shsw_text, shsw_text_size); \
-      FIELD_BL (shsw_bl93, 93); /* 77 */ \
-      if (FIELD_VALUE (shsw_bl93)) \
-        { \
-          FIELD_BL (shsw_text2_size, 90); /* 480 */ \
-          VALUEOUTOFBOUNDS (shsw_text2_size, 8 * 65536); \
-          SurfaceBits (shsw_text2, shsw_text2_size); \
-        } \
+      ACSH_DECODE_ACIS (0); \
+      ACSH_ENCODE_ACIS (0); \
+      ACSH_DXF_ACIS (0); \
+    } \
+  FIELD_BL (path_entity_type, 93); /* 77 */ \
+  if (ACSH_IS_CURVE (FIELD_VALUE (path_entity_type))) \
+    { \
+      FIELD_BL (path_entity_size, 90); /* 480 */ \
+      VALUEOUTOFBOUNDS (path_entity_size, 8 * 65536); \
+      SurfaceBits (path_entity, path_entity_size); \
+    } \
+  else if (FIELD_VALUE (path_entity_type)) \
+    { \
+      ACSH_DECODE_ACIS (1); \
+      ACSH_ENCODE_ACIS (1); \
+      ACSH_DXF_ACIS (1); \
     }
+#define ACSH_SWEEP_free_acis_1(encr_sat_data, num_blocks, block_size, \
+                               acis_data) \
+  if (_obj->encr_sat_data) \
+    { \
+      BITCODE_BL _i; \
+      for (_i = 0; _i <= _obj->num_blocks; _i++) \
+        free (_obj->encr_sat_data[_i]); \
+      free (_obj->encr_sat_data); \
+    } \
+  free (_obj->block_size); \
+  free (_obj->acis_data)
 #define ACSH_SWEEP_free_acis \
   FREE { \
-    if (_obj->shsw_encr_sat_data) \
-      { \
-        BITCODE_BL _i; \
-        for (_i = 0; _i <= _obj->shsw_num_blocks; _i++) \
-          free (_obj->shsw_encr_sat_data[_i]); \
-        free (_obj->shsw_encr_sat_data); \
-      } \
-    free (_obj->shsw_block_size); \
-    free (_obj->shsw_acis_data); \
+    ACSH_SWEEP_free_acis_1 (shsw_encr_sat_data, shsw_num_blocks, \
+                            shsw_block_size, shsw_acis_data); \
+    ACSH_SWEEP_free_acis_1 (shsw_path_encr_sat_data, shsw_path_num_blocks, \
+                            shsw_path_block_size, shsw_path_acis_data); \
   }
 // the options in the DXF order
 #define ACSH_SWEEP_dxf_fields \
@@ -4605,13 +4650,13 @@ DWG_OBJECT_END
   FIELD_VECTOR_N (pathentity_transform, BD, 16, 47); \
   FIELD_BS (align_option, 70); /* 2 */ \
   FIELD_BS (miter_option, 71); /* 2 */ \
-  FIELD_B (has_align_start, 290); /* 1 */ \
-  FIELD_B (bank, 292); /* 1 */ \
-  FIELD_B (check_intersections, 293); /* 0 */ \
-  FIELD_B (shsw_b294, 294); /* 1 */ \
-  FIELD_B (shsw_b295, 295); /* 1 */ \
-  FIELD_B (shsw_b296, 296); /* 1 */ \
-  FIELD_3BD (pt2, 11) /* 0,0,0 */
+  FIELD_B (is_solid, 290); /* 1 */ \
+  FIELD_B (align_start, 292); /* 1 */ \
+  FIELD_B (bank, 293); /* 0 */ \
+  FIELD_B (base_point_set, 294); /* 1 */ \
+  FIELD_B (sweep_entity_transform_computed, 295); /* 1 */ \
+  FIELD_B (path_entity_transform_computed, 296); /* 1 */ \
+  FIELD_3BD (reference_vector_for_controlling_twist, 11) /* 0,0,0 */
 // and in the DWG order, as with the SWEPTSURFACE (verified with
 // example_2010.dwg and JW.dwg), with the profile last
 #define ACSH_SWEEP_dwg_fields \
@@ -4621,15 +4666,15 @@ DWG_OBJECT_END
   FIELD_BD (twist_angle, 45); /* 0.0 */ \
   FIELD_BD (scale_factor, 48); /* 1.0 */ \
   FIELD_BD (align_angle, 49); /* 0.0 */ \
-  FIELD_B (has_align_start, 290); /* 1 */ \
+  FIELD_B (is_solid, 290); /* 1 */ \
   FIELD_BS (align_option, 70); /* 2 */ \
   FIELD_BS (miter_option, 71); /* 2 */ \
-  FIELD_B (bank, 292); /* 1 */ \
-  FIELD_B (check_intersections, 293); /* 0 */ \
-  FIELD_B (shsw_b294, 294); /* 1 */ \
-  FIELD_3BD (pt2, 11); /* 0,0,0 */ \
-  FIELD_B (shsw_b295, 295); /* 1 */ \
-  FIELD_B (shsw_b296, 296); /* 1 */ \
+  FIELD_B (align_start, 292); /* 1 */ \
+  FIELD_B (bank, 293); /* 0 */ \
+  FIELD_B (base_point_set, 294); /* 1 */ \
+  FIELD_3BD (reference_vector_for_controlling_twist, 11); /* 0,0,0 */ \
+  FIELD_B (sweep_entity_transform_computed, 295); /* 1 */ \
+  FIELD_B (path_entity_transform_computed, 296); /* 1 */ \
   FIELD_VECTOR_N (sweepentity_transform, BD, 16, 46); \
   FIELD_VECTOR_N (pathentity_transform, BD, 16, 47)
 
@@ -4743,7 +4788,9 @@ DWG_OBJECT (ACSH_LOFT_CLASS)
     SET_PARENT_OBJ (guides[rcount1]);
   END_REPEAT_BLOCK
   END_REPEAT (guides);
-  FIELD_BL (shlf_bl98, 98);
+  // the class id of the path entity. TODO when not 0 its size (99) and
+  // data (310) follow, as with the profiles
+  FIELD_BL (path_entity_type, 98);
 #ifdef IS_DXF
   FIELD_BL (plane_normal_lofting_type, 70);
 #endif
@@ -5052,7 +5099,7 @@ DWG_OBJECT (ASSOCRESTOREENTITYSTATEACTIONBODY)
   AcDbAssocActionBody_fields;
   SUBCLASS (AcDbAssocRestoreEntityStateActionBody);
   FIELD_BL (class_version, 90);
-  FIELD_HANDLE (backup_entity, 5, 330); // hardptr
+  FIELD_HANDLE (backup_entity, 4, 330); // soft pointer
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -5131,6 +5178,182 @@ DWG_OBJECT (CONTEXTDATAMANAGER)
   END_REPEAT_BLOCK
   END_REPEAT (submgrs)
 
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+#endif /* DEBUG_CLASSES || IS_FREE */
+
+/* The linestyle components of the AcDgnLS module. No DXF groups, no
+   subclass markers. Every class level starts with a version, which must
+   be 1. All ids are hard pointers, in the order as filed. */
+#define AcDbLSComponent_fields                                                \
+  FIELD_BS (component_version, 0);                                            \
+  FIELD_BS (component_type, 0);                                               \
+  FIELD_T (description, 0);                                                   \
+  FIELD_BINARY (component_uid, 16, 0)
+
+/* LSINTERNALCOMPONENT starts with the same members */
+#define AcDbLSStrokePatternComponent_fields                                   \
+  FIELD_BS (pattern_version, 0);                                              \
+  FIELD_B (has_iteration_limit, 0);                                           \
+  FIELD_B (is_single_segment, 0);                                             \
+  FIELD_BS (phase_mode, 0);                                                   \
+  FIELD_BLd (iteration_limit, 0);                                             \
+  FIELD_BD (phase, 0);                                                        \
+  FIELD_BD (auto_phase, 0);                                                   \
+  FIELD_BL (num_strokes, 0);                                                  \
+  REPEAT (num_strokes, strokes, Dwg_LSSTROKEPATTERNCOMPONENT_stroke)          \
+  REPEAT_BLOCK                                                                \
+      SUB_FIELD_B (strokes[rcount1], is_dash, 0);                             \
+      SUB_FIELD_B (strokes[rcount1], no_invert_at_origin, 0);                 \
+      SUB_FIELD_B (strokes[rcount1], no_invert_at_end, 0);                    \
+      SUB_FIELD_B (strokes[rcount1], can_be_scaled, 0);                       \
+      SUB_FIELD_B (strokes[rcount1], bypass_corner, 0);                       \
+      SUB_FIELD_BD (strokes[rcount1], length, 0);                             \
+      SUB_FIELD_BD (strokes[rcount1], start_width, 0);                        \
+      SUB_FIELD_BD (strokes[rcount1], end_width, 0);                          \
+      SUB_FIELD_BS (strokes[rcount1], cap_mode, 0);                           \
+      SUB_FIELD_BS (strokes[rcount1], width_mode, 0);                         \
+      SET_PARENT (strokes[rcount1],                                           \
+                  (struct _dwg_object_LSSTROKEPATTERNCOMPONENT *)_obj);       \
+  END_REPEAT_BLOCK                                                            \
+  END_REPEAT (strokes)
+
+DWG_OBJECT (LSDEFINITION)
+  FIELD_BS (class_version, 0);
+  FIELD_BD (unit_def, 0);
+  FIELD_BD (unit_scale, 0);
+  FIELD_BS (units_type, 0);
+  FIELD_B (is_physical, 0);
+  FIELD_BLd (style_number, 0);
+  FIELD_B (is_snappable, 0);
+  FIELD_B (is_continuous, 0);
+  FIELD_B (is_element, 0);
+  FIELD_B (is_sc_scale_independent, 0);
+  FIELD_T (name, 0);
+  FIELD_BINARY (component_uid, 16, 0);
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (component, 5, 0);
+DWG_OBJECT_END
+
+DWG_OBJECT (LSCOMPOUNDCOMPONENT)
+  AcDbLSComponent_fields;
+  FIELD_BS (class_version, 0);
+  FIELD_BL (num_components, 0);
+  REPEAT (num_components, components, Dwg_LSCOMPOUNDCOMPONENT_component)
+  REPEAT_BLOCK
+      SUB_FIELD_BD (components[rcount1], offset_to_component, 0);
+      SUB_FIELD_HANDLE (components[rcount1], component, 5, 0);
+      SET_PARENT_OBJ (components[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (components)
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (LSSTROKEPATTERNCOMPONENT)
+  AcDbLSComponent_fields;
+  AcDbLSStrokePatternComponent_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (LSINTERNALCOMPONENT)
+  AcDbLSComponent_fields;
+  AcDbLSStrokePatternComponent_fields;
+  FIELD_BS (class_version, 0);
+  FIELD_BL (hardware_style, 0);
+  FIELD_B (is_hardware_style, 0);
+  FIELD_BL (line_code, 0);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (LSPOINTCOMPONENT)
+  AcDbLSComponent_fields;
+  FIELD_BS (class_version, 0);
+  // filed before the ids of the symbols
+  FIELD_HANDLE (stroke_component, 5, 0);
+  FIELD_BL (num_symbols, 0);
+  REPEAT (num_symbols, symbols, Dwg_LSPOINTCOMPONENT_symbol)
+  REPEAT_BLOCK
+      SUB_FIELD_B (symbols[rcount1], partial_strokes, 0);
+      SUB_FIELD_B (symbols[rcount1], clip_partial, 0);
+      SUB_FIELD_B (symbols[rcount1], allow_stretch, 0);
+      SUB_FIELD_B (symbols[rcount1], partial_projected, 0);
+      SUB_FIELD_B (symbols[rcount1], use_symbol_color, 0);
+      SUB_FIELD_B (symbols[rcount1], use_symbol_weight, 0);
+      SUB_FIELD_BS (symbols[rcount1], justification, 0);
+      SUB_FIELD_BS (symbols[rcount1], rotation_type, 0);
+      SUB_FIELD_BS (symbols[rcount1], vertex_mask, 0);
+      SUB_FIELD_BD (symbols[rcount1], x_offset, 0);
+      SUB_FIELD_BD (symbols[rcount1], y_offset, 0);
+      SUB_FIELD_BD (symbols[rcount1], angle, 0);
+      SUB_FIELD_BLd (symbols[rcount1], stroke_number, 0);
+      SUB_FIELD_HANDLE (symbols[rcount1], symbol_component, 5, 0);
+      SET_PARENT_OBJ (symbols[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (symbols)
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (LSSYMBOLCOMPONENT)
+  AcDbLSComponent_fields;
+  FIELD_BS (class_version, 0);
+  FIELD_BD (stored_unit_scale, 0);
+  FIELD_BD (unit_scale, 0);
+  FIELD_B (has_unit_scale, 0);
+  FIELD_B (is3d, 0);
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (block_table_record, 5, 0);
+DWG_OBJECT_END
+
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
+
+/* The center marks and center lines of the AcDbSmartCenter module. One
+   filer for all six classes, the version must be 0. Their data are the
+   params of the owning ASSOCACTION. */
+#define AcDbSmartCenterActionBody_fields                                      \
+  AcDbAssocActionBody_fields;                                                 \
+  SUBCLASS (AcDbSmartCenterActionBody)                                        \
+  FIELD_BS (class_version, 90)
+
+// dxfname: ACDBSMARTCENTERACTIONBODYBASE
+DWG_OBJECT (SMARTCENTERACTIONBODYBASE)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBSMARTCENTERACTIONBODY
+DWG_OBJECT (SMARTCENTERACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBCENTERMARKACTIONBODY
+DWG_OBJECT (CENTERMARKACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBCENTERLINEACTIONBODY
+DWG_OBJECT (CENTERLINEACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBCENTERMARKPATTERNACTIONBODY
+DWG_OBJECT (CENTERMARKPATTERNACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBEDGEEXTENSIONACTIONBODY
+DWG_OBJECT (EDGEEXTENSIONACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbSmartCenterActionBody_fields;
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -5224,7 +5447,7 @@ DWG_OBJECT (ASSOCPERSSUBENTMANAGER)
   FIELD_BL (unknown_0, 90); //0
   FIELD_BL (unknown_2, 90); //2
 
-  FIELD_BL (unknown_bl1, 90); // numassocsteps?
+  FIELD_BL (last_step_id, 90);
   FIELD_BL (num_records, 90); // numassocsubents?
   FIELD_BL (num_steps, 90);
   FIELD_VECTOR (steps, BL, num_steps, 90);
@@ -5232,40 +5455,59 @@ DWG_OBJECT (ASSOCPERSSUBENTMANAGER)
   FIELD_VECTOR (subents, BL, num_subents, 90);
   if (FIELD_VALUE (class_version) == 2) {
     FIELD_BL (num_used_ids, 90); //0
-    FIELD_B  (is_created_in_hammer_beta2, 290); //0
   }
+  // with every version, also in the DXF
+  FIELD_B  (is_created_in_hammer_beta2, 290); //0
 
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
-#if defined (DEBUG_CLASSES) || defined (IS_FREE)
-#define AcDbShSubentMaterial_fields                                           \
-    SUBCLASS (AcDbShSubentMaterial)                                           \
-    FIELD_BL (material.major, 90);                                            \
-    FIELD_BL (material.minor, 91);                                            \
-    FIELD_BL (material.reflectance, 92);                                      \
-    FIELD_BL (material.displacement, 93);                                     \
-    FIELD_HANDLE (material.material, 5, 331)
+// The material of a face of a solid, a node of the history.
+DWG_OBJECT (ACSH_SUBENT_MATERIAL_CLASS)
+  AcDbEvalExpr_fields; // lgtm[cpp/use-after-free] codeql[cpp/use-after-free]
+  AcDbShHistoryNode_fields (history_node); // lgtm[cpp/use-after-free] codeql[cpp/use-after-free]
+  SUBCLASS (AcDbShSubentMaterial);
+  FIELD_BL (major, 90); //33
+  FIELD_BL (minor, 91); //29
+  FIELD_BL (operand, 92);
+  FIELD_BL (subent, 93);
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (material, 4, 331);
+DWG_OBJECT_END
 
+// The color of a face or an edge of a solid, a node of the history as the
+// ACSH_SUBENT_MATERIAL_CLASS. For an ACSH_SUBENT_COLOR_CLASS, not yet seen
+// in a drawing. The color is there since the history_node version 26.11.
 #define AcDbShSubentColor_fields                                              \
     SUBCLASS (AcDbShSubentColor)                                              \
     FIELD_BL (color.major, 90); /* 33 */                                      \
-    FIELD_BL (color.minor, 91); /* 1 */                                       \
-    FIELD_BL (color.transparency, 92);                                        \
-    FIELD_BL (color.bl93, 93);                                                \
-    FIELD_BL (color.is_face_variable, 290);                                   \
-    FIELD_CMC (color.color,62)
+    FIELD_BL (color.minor, 91); /* 29 */                                      \
+    FIELD_BL (color.operand, 92);                                             \
+    FIELD_BL (color.subent, 93);                                              \
+    FIELD_B (color.is_face_variable, 290);                                    \
+    if (FIELD_VALUE (history_node.major) > 26                                 \
+        || (FIELD_VALUE (history_node.major) == 26                            \
+            && FIELD_VALUE (history_node.minor) >= 11))                       \
+      FIELD_CMC (color.color_value, 63)
+
+DWG_OBJECT (ACSH_SUBENT_COLOR_CLASS)
+  AcDbEvalExpr_fields;
+  AcDbShHistoryNode_fields (history_node);
+  AcDbShSubentColor_fields;
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
 
 #define CLASS_HAS(x) 1
 
 
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
 // called COORDINATION_MODEL in the DXF docs
 // also called NAVISWORKSREFERENCE
 DWG_ENTITY (NAVISWORKSMODEL)
   HANDLE_UNKNOWN_BITS;
   SUBCLASS (AcDbNavisworksModel);
   FIELD_BS (class_version, 70);
-  FIELD_HANDLE (definition, 4, 340);
+  FIELD_HANDLE (definition, 5, 340);
   FIELD_VECTOR_N (transformation, BD, 16, 40);
   FIELD_BD (insertion_unit_scale_factor, 40);
   COMMON_ENTITY_HANDLE_DATA;
@@ -5293,7 +5535,7 @@ DWG_ENTITY (GEOMAPIMAGE)
   SUBCLASS (AcDbRasterImage);
   FIELD_BL (class_version, 90);
   VALUEOUTOFBOUNDS (class_version, 10);
-  FIELD_3DPOINT (pt0, 10);
+  FIELD_3DPOINT (origin, 10);
   FIELD_3DPOINT (uvec, 11);
   FIELD_3DPOINT (vvec, 12);
   FIELD_2RD (image_size, 13);
@@ -5319,7 +5561,9 @@ DWG_ENTITY (GEOMAPIMAGE)
   }
   FIELD_BS (clip_boundary_type, 71); // 1 rect, 2 polygon
   if (FIELD_VALUE (clip_boundary_type) == 1)
-    FIELD_VALUE (num_clip_verts) = 2;
+    {
+      DECODER { FIELD_VALUE (num_clip_verts) = 2; }
+    }
   else
     FIELD_BL (num_clip_verts, 91);
   VALUEOUTOFBOUNDS (num_clip_verts, 5000);
@@ -5328,7 +5572,7 @@ DWG_ENTITY (GEOMAPIMAGE)
 
   SUBCLASS (AcDbGeoMap);
   FIELD_BS (geomap_class_version, 70);
-  FIELD_HANDLE (viewport, 5, 330);
+  FIELD_HANDLE (viewport, 4, 330);
   FIELD_3BD (image_bottom_left_pt, 10);
   FIELD_3BD (attribution_pt, 10);
   FIELD_BD (image_width, 40);
@@ -5343,11 +5587,29 @@ DWG_ENTITY (GEOMAPIMAGE)
   FIELD_RC (geoimage_fade, 280);
   FIELD_B (is_out_of_date, 290);
   // the BGRA image
+  ENCODER {
+    // the importers set image_data_size by the data
+    if (!FIELD_VALUE (image_data)
+        || FIELD_VALUE (image_data_size)
+               != FIELD_VALUE (image_pixel_width)
+                      * FIELD_VALUE (image_pixel_height) * 4)
+      {
+        LOG_WARN ("GEOMAPIMAGE: image_data_size " FORMAT_BL
+                  " does not match " FORMAT_BL " x " FORMAT_BL
+                  " pixels, written without",
+                  FIELD_VALUE (image_data_size),
+                  FIELD_VALUE (image_pixel_width),
+                  FIELD_VALUE (image_pixel_height));
+        FIELD_VALUE (image_pixel_width) = 0;
+        FIELD_VALUE (image_pixel_height) = 0;
+        FIELD_VALUE (image_data_size) = 0;
+      }
+  }
   FIELD_BL (image_pixel_width, 90);
   FIELD_BL (image_pixel_height, 90);
   VALUEOUTOFBOUNDS (image_pixel_width, 16384);
   VALUEOUTOFBOUNDS (image_pixel_height, 16384);
-  DECODER_OR_ENCODER {
+  DECODER {
     FIELD_VALUE (image_data_size) = FIELD_VALUE (image_pixel_width)
                                     * FIELD_VALUE (image_pixel_height) * 4;
   }
@@ -5375,7 +5637,7 @@ DWG_ENTITY (GEOMAPIMAGE)
   if (FIELD_VALUE (geomap_clip_boundary_type) == 1)
     {
       DXF { FIELD_BL (num_geomap_clip_verts, 91); }
-      else { FIELD_VALUE (num_geomap_clip_verts) = 2; }
+      DECODER { FIELD_VALUE (num_geomap_clip_verts) = 2; }
     }
   else
     FIELD_BL (num_geomap_clip_verts, 91);
@@ -5568,7 +5830,7 @@ DWG_OBJECT (LEADEROBJECTCONTEXTDATA)
   FIELD_BL (num_points, 70); /* 3 */
   FIELD_3DPOINT_VECTOR (points, num_points, 10);
   FIELD_3DPOINT (x_direction, 11);
-  FIELD_B (b290, 290); /* 1 */
+  FIELD_B (hookline_dir, 290); /* 1 */
   FIELD_3DPOINT (inspt_offset, 12);
   FIELD_3DPOINT (endptproj, 13);
   START_OBJECT_HANDLE_STREAM;
@@ -5987,21 +6249,319 @@ DWG_OBJECT_END
 DWG_OBJECT (MOTIONPATH)
   SUBCLASS (AcDbMotionPath);
   FIELD_BL (class_version, 90);
-  FIELD_HANDLE (camera_path, 4, 340);
-  FIELD_HANDLE (target_path, 4, 340);
-  FIELD_HANDLE (view_table_record, 4, 340);
+  FIELD_HANDLE (camera_path, 5, 340);
+  FIELD_HANDLE (target_path, 5, 340);
+  FIELD_HANDLE (view_table_record, 5, 340);
   FIELD_BL (frames, 90);
   FIELD_BL (frame_rate, 90);
   FIELD_B (corner_decel, 290);
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
+#endif /* DEBUG_CLASSES || IS_FREE */
+
+/* AcModelDocObj: the model documentation, drawing views of 3d models.
+   The view rep objects and entities. */
+
+// AcDbViewBorder
+DWG_ENTITY (DRAWINGVIEW)
+  SUBCLASS (AcDbViewBorder);
+  FIELD_BS (class_version, 70); // 0 or 1
+  FIELD_2RD (min_point, 10);
+  FIELD_2RD (max_point, 10);
+#ifdef IS_DXF
+  // the DXF has the id before, and both reals of the vectors as 40
+  FIELD_HANDLE (viewport_id, 4, 330);
+  VALUE_RD (_obj->scaled_direction.x, 40);
+  VALUE_RD (_obj->scaled_direction.y, 40);
+  if (FIELD_VALUE (class_version) >= 1)
+    {
+      VALUE_RD (_obj->insertion_point.x, 40);
+      VALUE_RD (_obj->insertion_point.y, 40);
+      FIELD_HANDLE (scale_id, 5, 340);
+    }
+#else
+  FIELD_2RD (scaled_direction, 40); // rotation angle and scale
+  if (FIELD_VALUE (class_version) >= 1)
+    {
+      FIELD_2RD (insertion_point, 40);
+    }
+  COMMON_ENTITY_HANDLE_DATA;
+  FIELD_HANDLE (viewport_id, 4, 330);
+  if (FIELD_VALUE (class_version) >= 1)
+    {
+      NOT_VERSION (R_2013b)
+        {
+          FIELD_HANDLE (scale_id, 5, 340);
+        }
+    }
+#endif
+DWG_ENTITY_END
+
+// dxfname: ACDBVIEWREPIMAGE
+DWG_ENTITY (VIEWREPIMAGE)
+  SUBCLASS (AcDbViewRepImage);
+  FIELD_BS (class_version, 90);
+  FIELD_3BD (center_point, 10);
+  FIELD_BD (width, 40);
+  FIELD_BD (height, 40);
+  FIELD_BL (image_size1, 90); // pixels
+  FIELD_BL (image_size2, 90); // pixels
+  COMMON_ENTITY_HANDLE_DATA;
+  FIELD_HANDLE (ref, 4, 330);
+DWG_ENTITY_END
+
+// dxfname: ACDBVIEWREPSTANDARD
+DWG_OBJECT (VIEWREPSTANDARD)
+  SUBCLASS (AcDbViewRepStandard);
+  FIELD_BL (dpi_resolution_type, 90);
+  FIELD_BL (projection_type, 90);
+  FIELD_BL (section_thread_end_display_type, 90);
+  FIELD_BL (circular_thread_edge_display_type, 90);
+  FIELD_BL (preview_display_type, 90);
+  SINCE (R_2013b)
+    {
+      FIELD_BL (synergy_version, 90);
+    }
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPSOURCE
+DWG_OBJECT (VIEWREPSOURCE)
+  SUBCLASS (AcDbViewRepSource);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPINVENTORSOURCE
+DWG_OBJECT (VIEWREPINVENTORSOURCE)
+  SUBCLASS (AcDbViewRepSource);
+  SUBCLASS (AcDbViewRepInventorSource);
+  FIELD_T (path, 1);
+  FIELD_T (presentation_view, 1);
+  FIELD_T (positional_name, 1);
+  FIELD_T (lod, 1);
+  FIELD_T (weldment_instance, 1);
+  FIELD_T (member_name, 1);
+  FIELD_BL (inventor_source_flags, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPFUSIONSOURCE
+// its data is in the xrecord ACAD_ROUNDTRIP_2014_VIEWREP_FUSIONSRC
+DWG_OBJECT (VIEWREPFUSIONSOURCE)
+  SUBCLASS (AcDbViewRepSource);
+  SUBCLASS (AcDbViewRepFusionSource);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// a raw handle in the data stream
+#define VIEWREPMODELSPACE_DATAHANDLE(o, nam, dxf)                             \
+  {                                                                           \
+    Bit_Chain *_hdl_dat = hdl_dat;                                            \
+    hdl_dat = dat;                                                            \
+    SUB_FIELD_HANDLE (o, nam, 0, dxf);                                        \
+    hdl_dat = _hdl_dat;                                                       \
+  }
+#define VIEWREPMODELSPACE_GUID(o, nam)                                        \
+  SUB_FIELD_BL (o, nam##_data1, 90);                                          \
+  SUB_FIELD_BS (o, nam##_data2, 70);                                          \
+  SUB_FIELD_BS (o, nam##_data3, 70);                                          \
+  SUB_FIELD_VECTOR_INL (o, nam##_data4, RC, 8, 280)
+
+// dxfname: ACDBVIEWREPMODELSPACESOURCE
+DWG_OBJECT (VIEWREPMODELSPACESOURCE)
+  SUBCLASS (AcDbViewRepSource);
+  SUBCLASS (AcDbViewRepModelSpaceSource);
+  FIELD_B (has_body_occ_snapshot, 290);
+  if (FIELD_VALUE (has_body_occ_snapshot))
+    {
+      // AcDbViewRepModelSpaceBodyOccurrenceSnapshot
+      FIELD_BS (version_num, 90);
+      FIELD_BL (num_occurrences, 90);
+      REPEAT (num_occurrences, occurrences,
+              Dwg_VIEWREPMODELSPACESOURCE_occurrence)
+      REPEAT_BLOCK
+          SUB_FIELD_BS (occurrences[rcount1], class_version, 90); // 0
+          SUB_FIELD_BS (occurrences[rcount1], path_version, 90);  // 0
+          SUB_FIELD_BL (occurrences[rcount1], num_path, 90);
+          REPEAT2 (occurrences[rcount1].num_path, occurrences[rcount1].path,
+                   Dwg_VIEWREPMODELSPACESOURCE_pathnode)
+          REPEAT_BLOCK
+              SUB_FIELD_BS (occurrences[rcount1].path[rcount2],
+                            class_version, 90); // 1
+              VIEWREPMODELSPACE_DATAHANDLE (
+                  occurrences[rcount1].path[rcount2], handle, 5);
+              PRE (R_2013b)
+                {
+                  SUB_FIELD_HANDLE (occurrences[rcount1].path[rcount2],
+                                    null_id, 4, 330);
+                  SUB_FIELD_B (occurrences[rcount1].path[rcount2],
+                               has_block_id, 290);
+                  SUB_FIELD_HANDLE (occurrences[rcount1].path[rcount2],
+                                    block_id, 4, 330);
+                  SUB_FIELD_B (occurrences[rcount1].path[rcount2], flag,
+                               290); // 0
+                }
+              LATER_VERSIONS
+                {
+                  SUB_FIELD_HANDLE (occurrences[rcount1].path[rcount2],
+                                    block_id, 4, 330);
+                }
+              // the object only with a null block
+              if (!_obj->occurrences[rcount1].path[rcount2].block_id
+                  || !_obj->occurrences[rcount1]
+                          .path[rcount2]
+                          .block_id->absolute_ref)
+                {
+                  SUB_FIELD_HANDLE (occurrences[rcount1].path[rcount2],
+                                    obj_id, 4, 330);
+                }
+              SET_PARENT (occurrences[rcount1].path[rcount2],
+                          &_obj->occurrences[rcount1]);
+          END_REPEAT_BLOCK
+          END_REPEAT (occurrences[rcount1].path)
+          SUB_FIELD_BL (occurrences[rcount1], body_record_index, 90);
+          SUB_FIELD_VECTOR_N (occurrences[rcount1], transform, BD, 16, 40);
+          SET_PARENT_OBJ (occurrences[rcount1]);
+      END_REPEAT_BLOCK
+      END_REPEAT (occurrences)
+      FIELD_BL (num_body_records, 90);
+      REPEAT (num_body_records, body_records,
+              Dwg_VIEWREPMODELSPACESOURCE_bodyrecord)
+      REPEAT_BLOCK
+          SUB_FIELD_BS (body_records[rcount1], class_version, 90); // 0
+          VIEWREPMODELSPACE_DATAHANDLE (body_records[rcount1], body_handle,
+                                        5);
+          VIEWREPMODELSPACE_GUID (body_records[rcount1], body_ver_guid);
+          SUB_FIELD_HANDLE (body_records[rcount1], block_def_obj_id, 4, 330);
+          PRE (R_2013b)
+            {
+              SUB_FIELD_B (body_records[rcount1], has_block_def, 290);
+            }
+          // the object only with a null block
+          if (!_obj->body_records[rcount1].block_def_obj_id
+              || !_obj->body_records[rcount1].block_def_obj_id->absolute_ref)
+            {
+              SUB_FIELD_HANDLE (body_records[rcount1], obj_id, 4, 330);
+            }
+          SET_PARENT_OBJ (body_records[rcount1]);
+      END_REPEAT_BLOCK
+      END_REPEAT (body_records)
+      FIELD_BL (num_items, 90);
+      REPEAT (num_items, items, Dwg_VIEWREPMODELSPACESOURCE_item)
+      REPEAT_BLOCK
+          SUB_FIELD_BS (items[rcount1], class_version, 90); // 0
+          SUB_FIELD_HANDLE (items[rcount1], ref, 4, 330);
+          SUB_FIELD_T (items[rcount1], text, 1);
+          VIEWREPMODELSPACE_GUID (items[rcount1], guid);
+          SET_PARENT_OBJ (items[rcount1]);
+      END_REPEAT_BLOCK
+      END_REPEAT (items)
+    }
+  SINCE (R_2013b)
+    {
+      FIELD_BL (num_sel_sets, 90);
+      HANDLE_VECTOR (sel_sets, num_sel_sets, 2, 350);
+    }
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPSOURCEMGR
+// the fusion sources are in the xrecords ACAD_ROUNDTRIP_2014_VIEWREP_SOURCEMGR
+// and ACAD_ROUNDTRIP_2016_VIEWREP_SOURCEMGR
+DWG_OBJECT (VIEWREPSOURCEMGR)
+  SUBCLASS (AcDbViewRepSourceMgr);
+  FIELD_B (has_model_space_source, 290);
+#ifdef IS_DXF
+  // the DXF has it before the count
+  if (FIELD_VALUE (has_model_space_source))
+    {
+      FIELD_HANDLE (model_space_source_id, 2, 350);
+    }
+#endif
+  FIELD_BL (num_inventor_source_ids, 90);
+  START_OBJECT_HANDLE_STREAM;
+#ifndef IS_DXF
+  if (FIELD_VALUE (has_model_space_source))
+    {
+      FIELD_HANDLE (model_space_source_id, 2, 350);
+    }
+#endif
+  HANDLE_VECTOR (inventor_source_ids, num_inventor_source_ids, 2, 350);
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPORIENTATION
+DWG_OBJECT (VIEWREPORIENTATION)
+  SUBCLASS (AcDbViewRepOrientation);
+  FIELD_3BD (eye, 10);
+  FIELD_3BD (target, 10);
+  FIELD_3BD (up_vector, 210);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPORIENTATIONDEF
+DWG_OBJECT (VIEWREPORIENTATIONDEF)
+  SUBCLASS (AcDbViewRepOrientationDef);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPPROJECTIONDEF
+DWG_OBJECT (VIEWREPPROJECTIONDEF)
+  SUBCLASS (AcDbViewRepOrientationDef);
+  SUBCLASS (AcDbViewRepProjectionDef);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPMODELPLANEDEF
+DWG_OBJECT (VIEWREPMODELPLANEDEF)
+  SUBCLASS (AcDbViewRepOrientationDef);
+  SUBCLASS (AcDbViewRepModelPlaneDef);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPCUTDEFINITION
+DWG_OBJECT (VIEWREPCUTDEFINITION)
+  SUBCLASS (AcDbViewRepCutDefinition);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPSECTIONDEFINITION
+DWG_OBJECT (VIEWREPSECTIONDEFINITION)
+  SUBCLASS (AcDbViewRepCutDefinition);
+  SUBCLASS (AcDbViewRepSectionDefinition);
+  FIELD_BL (flags, 90); // 2
+  FIELD_BD (depth, 40);
+  FIELD_BL (participation, 90);
+  FIELD_BL (constrain_to, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBVIEWREPDETAILDEFINITION
+DWG_OBJECT (VIEWREPDETAILDEFINITION)
+  SUBCLASS (AcDbViewRepCutDefinition);
+  SUBCLASS (AcDbViewRepDetailDefinition);
+  FIELD_BL (edge_type, 90);
+  FIELD_BL (boundary_type, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBSYMODELSPACEVIEWSELSET
+DWG_OBJECT (SYMODELSPACEVIEWSELSET)
+  SUBCLASS (AcDbViewRepModelSpaceViewSelSet);
+  FIELD_BS (class_version, 90);
+  FIELD_BL (num_selected_obj_ids, 90);
+  START_OBJECT_HANDLE_STREAM;
+  HANDLE_VECTOR (selected_obj_ids, num_selected_obj_ids, 4, 330);
+DWG_OBJECT_END
+
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
+
 // dxfname: ACDBCURVEPATH
 DWG_OBJECT (CURVEPATH)
   //SUBCLASS (AcDbNamedPath);
   SUBCLASS (AcDbCurvePath);
   FIELD_BL (class_version, 90);
-  FIELD_HANDLE (entity, 4, 340);
+  FIELD_HANDLE (entity, 5, 340);
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
@@ -6216,7 +6776,7 @@ DWG_ENTITY (POINTCLOUD)
   if (FIELD_VALUE (class_version) > 1)
     {
       {
-        FIELD_HANDLE (pointclouddef, 4, 340);
+        FIELD_HANDLE (pointclouddef, 5, 340);
         FIELD_HANDLE (reactor, 3, 360);
         FIELD_B (show_intensity, 290);
         FIELD_BS (intensity_scheme, 71);
@@ -6962,6 +7522,122 @@ DWG_OBJECT (ASSOCASMBODYACTIONPARAM)
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
+// An AcDbAssocFaceActionParam, with the level of the
+// AcDbAssocAsmBodyActionParam before it. The body of that level is not yet
+// known, only seen without.
+DWG_OBJECT (ASSOCTRIMMINGBODYACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionParam_fields;
+  SUBCLASS (AcDbAssocSingleDependencyActionParam);
+  FIELD_BL (asdap_class_version, 90);
+  FIELD_HANDLE (dep, 4, 330);
+  SUBCLASS (AcDbAssocAsmBodyActionParam);
+  FIELD_BS (abap_class_version, 90);
+  FIELD_B (has_body, 290);
+#ifdef IS_DECODER
+  if (FIELD_VALUE (has_body))
+    {
+      LOG_ERROR ("%s.has_body not yet supported", SAFEDXFNAME);
+      return DWG_ERR_NOTYETSUPPORTED;
+    }
+#endif
+  SUBCLASS (AcDbAssocFaceActionParam);
+  FIELD_BS (afap_class_version, 90);
+  FIELD_BL (index, 90);
+  SUBCLASS (AcDbAssocTrimmingBodyActionParam);
+  FIELD_BS (class_version, 90);
+  FIELD_RC (relation, 280);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// An AcDbAssocPathActionParam
+DWG_OBJECT (ASSOCTRIMMINGPATHACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionParam_fields;
+  AcDbAssocCompoundActionParam_fields;
+  SUBCLASS (AcDbAssocPathActionParam);
+  FIELD_BL (apap_version, 90);
+  SUBCLASS (AcDbAssocTrimmingPathActionParam);
+  FIELD_BS (class_version, 90);
+  FIELD_3BD (proj_vector, 10);
+  FIELD_RC (relation, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// An AcDbAssocCompoundActionParam. The three coordinate systems are only
+// stored when they are not the identity matrix, and are not in the DXF.
+DWG_OBJECT (ASSOCCOORDSYSTEMACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionParam_fields;
+  AcDbAssocCompoundActionParam_fields;
+  SUBCLASS (AcDbAssocCoordSystemActionParam);
+  FIELD_BS (class_version, 90);
+  FIELD_B (has_coord_system, 0);
+  if (FIELD_VALUE (has_coord_system))
+    {
+      FIELD_VECTOR_N (coord_system, BD, 16, 0);
+    }
+  FIELD_B (has_evaluated_coord_system, 0);
+  if (FIELD_VALUE (has_evaluated_coord_system))
+    {
+      FIELD_VECTOR_N (evaluated_coord_system, BD, 16, 0);
+    }
+  FIELD_B (has_object_coord_system, 0);
+  if (FIELD_VALUE (has_object_coord_system))
+    {
+      FIELD_VECTOR_N (object_coord_system, BD, 16, 0);
+    }
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// The two counts are the sizes of the two operand sets of the dependencies
+// of the action.
+DWG_OBJECT (ASSOCBOOLOPERACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  SUBCLASS (AcDbAssocBoolOperActionBody);
+  FIELD_BS (class_version, 90);
+  FIELD_BL (bool_oper_type, 90);
+  FIELD_BL (num_set0, 90);
+  FIELD_BL (num_set1, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// Its own level has no subclass marker and no groups in the DXF
+DWG_OBJECT (ASSOCPOSITIONENTITYACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  FIELD_BS (class_version, 0);
+  FIELD_BL (num_positioned_entity_deps, 0);
+  FIELD_B (is_mirror, 0);
+  START_OBJECT_HANDLE_STREAM;
+  HANDLE_VECTOR (positioned_entity_deps, num_positioned_entity_deps, 4, 0);
+DWG_OBJECT_END
+
+// The level of the AcDbAssocPositionEntityActionBody, then its own. Both
+// have no subclass marker and no groups in the DXF.
+DWG_OBJECT (ASSOCCLONEANDPOSITIONENTITYACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  FIELD_BS (position_version, 0);
+  FIELD_BL (num_positioned_entity_deps, 0);
+  FIELD_B (is_mirror, 0);
+  FIELD_BS (class_version, 0);
+  FIELD_BL (num_source_entity_deps, 0);
+  START_OBJECT_HANDLE_STREAM;
+  HANDLE_VECTOR (positioned_entity_deps, num_positioned_entity_deps, 4, 0);
+  HANDLE_VECTOR (source_entity_deps, num_source_entity_deps, 4, 0);
+DWG_OBJECT_END
+
+// dxfname: ACDBASSOCIMPLIEDSURFACEORSOLIACTIONBODY, without the D
+DWG_OBJECT (ASSOCIMPLIEDSURFACEORSOLIDACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  SUBCLASS (AcDbAssocImpliedSurfaceOrSolidActionBody);
+  FIELD_BS (class_version, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
 #define AcDbAssocArrayActionBody_fields                     \
   AcDbAssocActionBody_fields;                               \
   AcDbAssocParamBasedActionBody_fields (pab);               \
@@ -7246,8 +7922,8 @@ DWG_OBJECT (BLOCKPOLARSTRETCHACTION)
   END_REPEAT_BLOCK
   END_REPEAT (hdls)
   FIELD_BL (bl78, 78);
-  FIELD_BD (bd141, 141);
-  FIELD_BD (bd140, 140);
+  FIELD_BD (distance_multiplier, 141);
+  FIELD_BD (angle_offset, 140);
   FIELD_BL (bl77, 77);
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
@@ -7258,7 +7934,792 @@ DWG_OBJECT (ASSOCARRAYACTIONBODY)
   START_OBJECT_HANDLE_STREAM;
 DWG_OBJECT_END
 
+// a 64bit id: before r2010 as high and low part
+#define MODELDOC_ID64(nam)                                                    \
+  PRE (R_2010b)                                                               \
+  {                                                                           \
+    DECODER                                                                   \
+    {                                                                         \
+      _obj->nam = (BITCODE_BLL)bit_read_BL (dat) << 32;                       \
+      _obj->nam |= (BITCODE_BLL)bit_read_BL (dat);                            \
+      LOG_TRACE (#nam ": " FORMAT_BLL " [2BL 91,92]\n", _obj->nam);           \
+    }                                                                         \
+    ENCODER                                                                   \
+    {                                                                         \
+      bit_write_BL (dat, (BITCODE_BL)(_obj->nam >> 32));                      \
+      bit_write_BL (dat, (BITCODE_BL)(_obj->nam & 0xffffffff));               \
+    }                                                                         \
+    DXF                                                                       \
+    {                                                                         \
+      VALUE_BL ((BITCODE_BL)(_obj->nam >> 32), 91);                           \
+      VALUE_BL ((BITCODE_BL)(_obj->nam & 0xffffffff), 92);                    \
+    }                                                                         \
+    JSON { FIELD_BLL (nam, 0); }                                              \
+  }                                                                           \
+  LATER_VERSIONS { FIELD_BLL (nam, 160); }
+
+// dxfname: ACDBASSOCINVENTORPERSSUBENTIDMANAGER
+// AcModelDocObj. Without the level of its parent
+// AcDbAssocExternalPersSubentIdManager.
+DWG_OBJECT (ASSOCINVENTORPERSSUBENTIDMANAGER)
+  SUBCLASS (AcDbAssocInventorPersSubentIdManager);
+  FIELD_BS (class_version, 90);
+#ifdef IS_DXF
+  // the DXF has it before the body_id
+  FIELD_HANDLE (view_rep_id, 4, 330);
+#endif
+  MODELDOC_ID64 (body_id);
+  START_OBJECT_HANDLE_STREAM;
+#ifndef IS_DXF
+  FIELD_HANDLE (view_rep_id, 4, 330);
+#endif
+DWG_OBJECT_END
+
+// dxfname: ACDBIDWSTREAM
+// AcDbIdwStream, a stream of the storage of the drawing. As the ACIDSTREAM
+DWG_OBJECT (IDWSTREAM)
+  SUBCLASS (AcDbIdwStream);
+  FIELD_BL (class_version, 90);
+  FIELD_BL (data_size, 90);
+  FIELD_BINARY (data, FIELD_VALUE (data_size), 310);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: ACDBIDWVERSION
+// AcDbIdwVersion, the SY_IDW_VERSION of the NOD. As the ACIDVERSION
+DWG_OBJECT (IDWVERSION)
+  SUBCLASS (AcDbIdwVersion);
+  FIELD_BL (version, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// dxfname: AcDbGeoMapDef
+// The definition of a GEOMAPIMAGE. An AcDbRasterImageDef, but without the
+// level of the IMAGEDEF.
+DWG_OBJECT (GEOMAPDEF)
+  SUBCLASS (AcDbGeoMapDef);
+  FIELD_BS (class_version, 70);
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (geomap, 4, 330);
+DWG_OBJECT_END
+
+/* The assoc classes and helper objects of AcModelDocObj, the model
+   documentation (drawing views of 3d models). From the filers, not yet seen
+   in a drawing. */
+
+// a 64bit id: before r2010 as high and low part
+#define MODELDOC_ASSOC_SUB_ID64(o, nam)                                       \
+  PRE (R_2010b)                                                               \
+  {                                                                           \
+    DECODER                                                                   \
+    {                                                                         \
+      _obj->o.nam = (BITCODE_BLL)bit_read_BL (dat) << 32;                     \
+      _obj->o.nam |= (BITCODE_BLL)bit_read_BL (dat);                          \
+      LOG_TRACE (#o "." #nam ": " FORMAT_BLL " [2BL 91,92]\n", _obj->o.nam);  \
+    }                                                                         \
+    ENCODER                                                                   \
+    {                                                                         \
+      bit_write_BL (dat, (BITCODE_BL)(_obj->o.nam >> 32));                    \
+      bit_write_BL (dat, (BITCODE_BL)(_obj->o.nam & 0xffffffff));             \
+    }                                                                         \
+    DXF                                                                       \
+    {                                                                         \
+      VALUE_BL ((BITCODE_BL)(_obj->o.nam >> 32), 91);                         \
+      VALUE_BL ((BITCODE_BL)(_obj->o.nam & 0xffffffff), 92);                  \
+    }                                                                         \
+    JSON { SUB_FIELD_BLL (o, nam, 0); }                                       \
+  }                                                                           \
+  LATER_VERSIONS { SUB_FIELD_BLL (o, nam, 160); }
+
+// as ASSOCOBJECTACTIONPARAM, for its subclasses
+#define AcDbAssocObjectActionParam_fields                                     \
+  AcDbAssocActionParam_fields;                                                \
+  SUBCLASS (AcDbAssocSingleDependencyActionParam);                            \
+  FIELD_BL (asdap_class_version, 90);                                         \
+  FIELD_HANDLE (dep, 4, 330);                                                 \
+  SUBCLASS (AcDbAssocObjectActionParam);                                      \
+  FIELD_BS (oap_class_version, 90)
+
 #if defined (DEBUG_CLASSES) || defined (IS_FREE)
+DWG_OBJECT (ASSOCVIEWREPACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  AcDbAssocParamBasedActionBody_fields (pab);
+  SUBCLASS (AcDbAssocViewRepActionBody);
+  FIELD_BS (class_version, 70);
+  if (FIELD_VALUE (class_version) == 0)
+    {
+      // 0: sets bit 4 of flag, 1: angle 0, 2: angle pi/2
+      FIELD_BL (alignment_type, 90);
+      FIELD_BL (flags, 90);
+    }
+  else
+    {
+      FIELD_BL (flags, 90);
+      FIELD_BD (alignment_angle, 40);
+    }
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (view_rep_id, 3, 360);
+DWG_OBJECT_END
+
+#endif /* DEBUG_CLASSES || IS_FREE */
+
+// the DWG layout is the one of the ASSOCVIEWBORDERACTIONPARAM, by its DXF
+DWG_OBJECT (ASSOCVIEWREPACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewRepActionParam);
+  FIELD_BS (class_version, 70);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWBORDERACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewBorderActionParam);
+  FIELD_BS (class_version, 70);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWSYMBOLACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewSymbolActionParam);
+  FIELD_BS (class_version, 70);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWSTYLEACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewStyleActionParam);
+  FIELD_BS (class_version, 70);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWLABELACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewLabelActionParam);
+  FIELD_BS (class_version, 70);
+  FIELD_BS (attachment_point_override, 70);
+  FIELD_2RD (label_offset, 210);
+  FIELD_RC (attachment_point, 280);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWREPHATCHACTIONPARAM)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocObjectActionParam_fields;
+  SUBCLASS (AcDbAssocViewRepHatchActionParam);
+  FIELD_BS (class_version, 70);
+  FIELD_3BD (normal, 210);
+  FIELD_BL (property_overrides, 90);
+  FIELD_BL (hatch_index, 90);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+DWG_OBJECT (ASSOCVIEWREPHATCHMANAGER)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionParam_fields;
+  AcDbAssocCompoundActionParam_fields;
+  SUBCLASS (AcDbAssocViewRepHatchManager);
+  FIELD_BS (class_version, 70);
+  FIELD_BL (num_view_rep_hatches, 90);
+  REPEAT (num_view_rep_hatches, view_rep_hatches, Dwg_ASSOCVIEWREPHATCHMANAGER_hatch)
+  REPEAT_BLOCK
+      MODELDOC_ASSOC_SUB_ID64 (view_rep_hatches[rcount1], key);
+      MODELDOC_ASSOC_SUB_ID64 (view_rep_hatches[rcount1], id);
+      SUB_FIELD_BL (view_rep_hatches[rcount1], num_hatches, 90);
+      SUB_HANDLE_VECTOR (view_rep_hatches[rcount1], hatches, num_hatches, 4, 330);
+      SET_PARENT_OBJ (view_rep_hatches[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (view_rep_hatches);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
+
+// no DXF groups
+DWG_OBJECT (ASSOCBALLOONACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocActionBody_fields;
+  SUBCLASS (AcDbAssocBalloonActionBody);
+  FIELD_BS (class_version, 0);
+  FIELD_BLL (num_ids, 0);
+  FIELD_VECTOR (ids, BLL, num_ids, 0);
+  START_OBJECT_HANDLE_STREAM;
+  FIELD_HANDLE (mleader, 4, 0);
+DWG_OBJECT_END
+
+// no DXF groups
+#define AcDbAssocFdMLeaderActionBody_fields                                   \
+  AcDbAssocActionBody_fields;                                                 \
+  SUBCLASS (AcDbAssocFdMLeaderActionBody);                                    \
+  FIELD_BS (class_version, 0);                                                \
+  FIELD_BLL (num_ids, 0);                                                     \
+  FIELD_VECTOR (ids, BLL, num_ids, 0);                                        \
+  FIELD_T (bind_tag, 0);                                                      \
+  START_OBJECT_HANDLE_STREAM;                                                 \
+  FIELD_HANDLE (mleader, 4, 0)
+
+DWG_OBJECT (ASSOCFDMLEADERACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocFdMLeaderActionBody_fields;
+DWG_OBJECT_END
+
+// no fields of its own
+DWG_OBJECT (ASSOCBENDIDACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocFdMLeaderActionBody_fields;
+DWG_OBJECT_END
+
+// no fields of its own
+DWG_OBJECT (ASSOCBENDNODEACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocFdMLeaderActionBody_fields;
+DWG_OBJECT_END
+
+#define AcDbAssocRefTableActionBody_fields                                    \
+  AcDbAssocActionBody_fields;                                                 \
+  SUBCLASS (AcDbAssocRefTableActionBody);                                     \
+  FIELD_BS (class_version, 70);                                               \
+  FIELD_T (name, 1);                                                          \
+  START_OBJECT_HANDLE_STREAM;                                                 \
+  FIELD_HANDLE (table, 4, 330)
+
+DWG_OBJECT (ASSOCREFTABLEACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocRefTableActionBody_fields;
+DWG_OBJECT_END
+
+// no fields of its own
+DWG_OBJECT (ASSOCBENDTABLEACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocRefTableActionBody_fields;
+DWG_OBJECT_END
+
+// no fields of its own
+DWG_OBJECT (ASSOCPARTSLISTACTIONBODY)
+  HANDLE_UNKNOWN_BITS;
+  AcDbAssocRefTableActionBody_fields;
+DWG_OBJECT_END
+
+#endif /* DEBUG_CLASSES || IS_FREE */
+
+/* The SY_MAPPINGS of the NOD. Not as ACIDMAPPINGS */
+DWG_OBJECT (SYNERGYMAPPINGS)
+  SUBCLASS (AcDbSynergyMappings);
+  FIELD_BL (num_sheet_mappings, 90);
+  REPEAT (num_sheet_mappings, sheet_mappings, Dwg_SYNERGYMAPPINGS_sheet)
+  REPEAT_BLOCK
+      SUB_FIELD_BL (sheet_mappings[rcount1], idw_sheet_id, 90);
+      SUB_FIELD_HANDLE (sheet_mappings[rcount1], layout_id, 4, 330);
+      SUB_FIELD_BL (sheet_mappings[rcount1], num_view_mappings, 90);
+      REPEAT2 (sheet_mappings[rcount1].num_view_mappings, sheet_mappings[rcount1].view_mappings, Dwg_SYNERGYMAPPINGS_view)
+      REPEAT_BLOCK
+          MODELDOC_ASSOC_SUB_ID64 (sheet_mappings[rcount1].view_mappings[rcount2], idw_view_id);
+          SUB_FIELD_HANDLE (sheet_mappings[rcount1].view_mappings[rcount2], viewport_id, 4, 330);
+          SUB_FIELD_HANDLE (sheet_mappings[rcount1].view_mappings[rcount2], view_rep_id, 4, 330);
+          SET_PARENT_OBJ (sheet_mappings[rcount1].view_mappings[rcount2]);
+      END_REPEAT_BLOCK
+      END_REPEAT (sheet_mappings[rcount1].view_mappings);
+      SET_PARENT_OBJ (sheet_mappings[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (sheet_mappings);
+  FIELD_BL (num_layer_mappings, 90);
+  REPEAT (num_layer_mappings, layer_mappings, Dwg_SYNERGYMAPPINGS_layer)
+  REPEAT_BLOCK
+      SUB_FIELD_BS (layer_mappings[rcount1], key, 90);
+      SUB_FIELD_HANDLE (layer_mappings[rcount1], layer_id, 4, 330);
+      SET_PARENT_OBJ (layer_mappings[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (layer_mappings);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+/* The SY_NOTETEMPLATEDATA of the NOD */
+DWG_OBJECT (NOTETEMPLATEDATA)
+  SUBCLASS (AcDbNoteTemplateData);
+  FIELD_BL (unknown_28, 90);
+  FIELD_BL (num_templates, 90);
+  REPEAT (num_templates, templates, Dwg_NOTETEMPLATEDATA_template)
+  REPEAT_BLOCK
+      SUB_FIELD_HANDLE (templates[rcount1], key, 4, 330);
+      SUB_FIELD_BL (templates[rcount1], num_groups, 90);
+      REPEAT2 (templates[rcount1].num_groups, templates[rcount1].groups, Dwg_NOTETEMPLATEDATA_group)
+      REPEAT_BLOCK
+          SUB_FIELD_BL (templates[rcount1].groups[rcount2], key, 90);
+          SUB_FIELD_BL (templates[rcount1].groups[rcount2], num_texts, 90);
+          REPEAT3 (templates[rcount1].groups[rcount2].num_texts, templates[rcount1].groups[rcount2].texts, Dwg_NOTETEMPLATEDATA_text)
+          REPEAT_BLOCK
+              SUB_FIELD_BL (templates[rcount1].groups[rcount2].texts[rcount3], template_type, 90);
+              SUB_FIELD_T (templates[rcount1].groups[rcount2].texts[rcount3], text, 1);
+              SET_PARENT_OBJ (templates[rcount1].groups[rcount2].texts[rcount3]);
+          END_REPEAT_BLOCK
+          END_REPEAT (templates[rcount1].groups[rcount2].texts);
+          SET_PARENT_OBJ (templates[rcount1].groups[rcount2]);
+      END_REPEAT_BLOCK
+      END_REPEAT (templates[rcount1].groups);
+      SET_PARENT_OBJ (templates[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (templates);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+/* The SY_REDIRECTIONSSTREAM of the NOD. The DXF has the length of the text
+   as 90 before, and the text in chunks of 127 chars. */
+DWG_OBJECT (REDIRECTIONSSTREAM)
+  SUBCLASS (AcDbRedirectionsStream);
+  FIELD_BS (class_version, 70);
+  FIELD_T (text, 1);
+  FIELD_B (flag, 290);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+/* The SY_REFERENCEDATA of the NOD */
+DWG_OBJECT (REFERENCEDATA)
+  SUBCLASS (AcDbReferenceData);
+  FIELD_T (name, 1);
+  FIELD_BLL (value, 160);
+  FIELD_BLL (num_tables, 160);
+  REPEAT (num_tables, tables, Dwg_REFERENCEDATA_table)
+  REPEAT_BLOCK
+      SUB_FIELD_T (tables[rcount1], key, 1);
+      SUB_FIELD_BLL (tables[rcount1], num_rows, 160);
+      REPEAT2 (tables[rcount1].num_rows, tables[rcount1].rows, Dwg_REFERENCEDATA_row)
+      REPEAT_BLOCK
+          SUB_FIELD_T (tables[rcount1].rows[rcount2], text1, 1);
+          SUB_FIELD_T (tables[rcount1].rows[rcount2], text2, 1);
+          SUB_FIELD_T (tables[rcount1].rows[rcount2], text3, 1);
+          SET_PARENT_OBJ (tables[rcount1].rows[rcount2]);
+      END_REPEAT_BLOCK
+      END_REPEAT (tables[rcount1].rows);
+      SET_PARENT_OBJ (tables[rcount1]);
+  END_REPEAT_BLOCK
+  END_REPEAT (tables);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// without any data
+DWG_OBJECT (FUSIONBULLETIN)
+  SUBCLASS (AcDbFusionBulletin);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+// without any data
+DWG_OBJECT (SYNERGYBULLETIN)
+  SUBCLASS (AcDbSynergyBulletin);
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
+
+/* The view rep of AcModelDocObj, with its entities and the holders of the
+   pers subent ids. */
+
+// the parts which are not yet known
+#ifdef IS_DECODER
+#  define VIEWREP_UNKNOWN(what)                                               \
+    {                                                                         \
+      LOG_ERROR ("%s: " what " not yet supported", SAFEDXFNAME);              \
+      return DWG_ERR_NOTYETSUPPORTED;                                         \
+    }
+#  define VIEWREP_UNKNOWN_REST(what)                                          \
+    LOG_WARN ("%s: TODO " what, SAFEDXFNAME);                                 \
+    error |= DWG_ERR_NOTYETSUPPORTED
+#else
+#  define VIEWREP_UNKNOWN(what)
+#  define VIEWREP_UNKNOWN_REST(what)
+#endif
+
+// an occurrence path, a list of 64bit ids: before r2010 as high and low
+// parts
+#ifdef IS_DECODER
+#  define VIEWREP_OCCPATH_R2007(o)                                            \
+    if (_obj->o.num_occ_path)                                                 \
+      {                                                                       \
+        if ((int64_t)_obj->o.num_occ_path * 4 > AVAIL_BITS (dat))             \
+          {                                                                   \
+            LOG_ERROR ("Invalid %s.num_occ_path %lu", SAFEDXFNAME,            \
+                       (unsigned long)_obj->o.num_occ_path);                  \
+            _obj->o.num_occ_path = 0;                                         \
+            return DWG_ERR_VALUEOUTOFBOUNDS;                                  \
+          }                                                                   \
+        _obj->o.occ_path = (BITCODE_BLL *)calloc (_obj->o.num_occ_path,       \
+                                                  sizeof (BITCODE_BLL));      \
+        if (!_obj->o.occ_path)                                                \
+          return DWG_ERR_OUTOFMEM;                                            \
+        for (vcount = 0; vcount < _obj->o.num_occ_path; vcount++)             \
+          {                                                                   \
+            _obj->o.occ_path[vcount] = (BITCODE_BLL)bit_read_BL (dat) << 32;  \
+            _obj->o.occ_path[vcount] |= (BITCODE_BLL)bit_read_BL (dat);       \
+            LOG_TRACE ("occ_path[%u]: " FORMAT_BLL " [2BL 91,92]\n",          \
+                       (unsigned)vcount, _obj->o.occ_path[vcount]);           \
+          }                                                                   \
+      }
+#elif defined(IS_ENCODER)
+#  define VIEWREP_OCCPATH_R2007(o)                                            \
+    if (_obj->o.occ_path)                                                     \
+      {                                                                       \
+        for (vcount = 0; vcount < _obj->o.num_occ_path; vcount++)             \
+          {                                                                   \
+            bit_write_BL (dat, (BITCODE_BL)(_obj->o.occ_path[vcount] >> 32)); \
+            bit_write_BL (dat, (BITCODE_BL)(_obj->o.occ_path[vcount]          \
+                                            & 0xffffffff));                   \
+          }                                                                   \
+      }
+#else
+#  define VIEWREP_OCCPATH_R2007(o)                                            \
+    SUB_FIELD_VECTOR (o, occ_path, BLL, num_occ_path, 160)
+#endif
+#define VIEWREP_OCCPATH(o)                                                    \
+  SUB_FIELD_BL (o, num_occ_path, 90);                                         \
+  PRE (R_2010b) { VIEWREP_OCCPATH_R2007 (o); }                                \
+  LATER_VERSIONS { SUB_FIELD_VECTOR (o, occ_path, BLL, num_occ_path, 160); }
+
+#define vr_body body_instance_reps[rcount1]
+#define vr_feat vr_body.feature_reps[rcount2]
+#define vr_edge vr_feat.edge_reps[rcount3]
+
+// dxfname: ACDBVIEWREP
+// The handles are in the order of the filer, in between the data, as in the
+// DXF: so only since r2007. The full curve of an edge rep, the logical of
+// the class_version 0 and the object of a compound object id are not yet
+// known.
+DWG_OBJECT (VIEWREP)
+  SUBCLASS (AcDbViewRep);
+  FIELD_BS (class_version, 90); // 0 or 1
+  FIELD_BL (view_type, 90);
+  FIELD_BL (inherit_view_style, 90);
+  FIELD_BL (reference_edge_line_type, 90);
+  FIELD_BL (automatic_scale, 90);
+  FIELD_T (label, 1);
+  FIELD_BL (dpi_resolution_type, 90);
+  FIELD_BL (projection_type, 90);
+  FIELD_T (design_view, 1);
+  MODELDOC_ID64 (inventor_drawing_view_id);
+  FIELD_B (has_logical, 290);
+  if (FIELD_VALUE (has_logical))
+    {
+      // AcDbViewRepLogical
+      if (FIELD_VALUE (class_version) < 1)
+        {
+          VIEWREP_UNKNOWN ("logical of class_version 0");
+        }
+      FIELD_BL (num_body_instance_reps, 90);
+      REPEAT (num_body_instance_reps, body_instance_reps,
+              Dwg_VIEWREP_bodyinstancerep)
+      REPEAT_BLOCK
+          MODELDOC_ASSOC_SUB_ID64 (vr_body, id);
+          VIEWREPMODELSPACE_GUID (vr_body, guid);
+          SUB_FIELD_RC (vr_body, flags, 280);
+          SUB_FIELD_VECTOR_N (vr_body, transform, BD, 16, 40);
+          VIEWREP_OCCPATH (vr_body);
+          SUB_FIELD_BL (vr_body, num_feature_reps, 90);
+          REPEAT2 (vr_body.num_feature_reps, vr_body.feature_reps,
+                   Dwg_VIEWREP_featurerep)
+          REPEAT_BLOCK
+              SUB_FIELD_BL (vr_feat, id, 90);
+              SUB_FIELD_BL (vr_feat, num_edge_reps, 90);
+              REPEAT3 (vr_feat.num_edge_reps, vr_feat.edge_reps,
+                       Dwg_VIEWREP_edgerep)
+              REPEAT_BLOCK
+                  SUB_FIELD_BL (vr_edge, id, 90);
+                  SUB_FIELD_BL (vr_edge, edge_type, 90);
+                  SUB_FIELD_BL (vr_edge, num_view_entities, 90);
+                  REPEAT4 (vr_edge.num_view_entities, vr_edge.view_entities,
+                           Dwg_VIEWREP_edgeentity)
+                  REPEAT_BLOCK
+                      SUB_FIELD_HANDLE (vr_edge.view_entities[rcount4],
+                                        entity, 4, 330);
+                      SUB_FIELD_B (vr_edge.view_entities[rcount4], flag,
+                                   290);
+                      SET_PARENT (vr_edge.view_entities[rcount4],
+                                  &_obj->vr_edge);
+                  END_REPEAT_BLOCK
+                  END_REPEAT (vr_edge.view_entities)
+                  SUB_FIELD_BL (vr_edge, edge_feature_type, 90);
+                  SUB_FIELD_B (vr_edge, has_full_edge_curve, 290);
+                  if (_obj->vr_edge.has_full_edge_curve)
+                    {
+                      VIEWREP_UNKNOWN ("full edge curve");
+                    }
+                  SUB_FIELD_B (vr_edge, has_thread_info, 290);
+                  if (_obj->vr_edge.has_thread_info)
+                    {
+                      // ThreadInfo
+                      SUB_FIELD_BL (vr_edge, thread_id, 90);
+                      SUB_FIELD_BL (vr_edge, num_thread_pairs, 90);
+                      REPEAT4 (vr_edge.num_thread_pairs, vr_edge.thread_pairs,
+                               Dwg_VIEWREP_threadpair)
+                      REPEAT_BLOCK
+                          SUB_FIELD_BL (vr_edge.thread_pairs[rcount4], first,
+                                        90);
+                          SUB_FIELD_BL (vr_edge.thread_pairs[rcount4], second,
+                                        90);
+                          SET_PARENT (vr_edge.thread_pairs[rcount4],
+                                      &_obj->vr_edge);
+                      END_REPEAT_BLOCK
+                      END_REPEAT (vr_edge.thread_pairs)
+                      SUB_FIELD_3BD (vr_edge, thread_point, 10);
+                      SUB_FIELD_3BD (vr_edge, thread_direction, 10);
+                    }
+                  SET_PARENT (vr_edge, &_obj->vr_feat);
+              END_REPEAT_BLOCK
+              END_REPEAT (vr_feat.edge_reps)
+              SET_PARENT (vr_feat, &_obj->vr_body);
+          END_REPEAT_BLOCK
+          END_REPEAT (vr_body.feature_reps)
+          SET_PARENT_OBJ (vr_body);
+      END_REPEAT_BLOCK
+      END_REPEAT (body_instance_reps)
+    }
+  FIELD_HANDLE (view_block_reference, 4, 330);
+  FIELD_HANDLE (view_border_id, 4, 330);
+  FIELD_HANDLE (source_id, 5, 340);
+  FIELD_HANDLE (orientation_id, 3, 360);
+  FIELD_HANDLE (orientation_def_id, 3, 360);
+  FIELD_HANDLE (image_entity_id, 4, 330);
+  FIELD_HANDLE (image_viewport_id, 4, 330);
+  FIELD_2RD (local_view_base_point, 10);
+  FIELD_BD (local_rotation_angle, 40);
+  if (FIELD_VALUE (class_version) >= 1)
+    {
+      FIELD_HANDLE (sel_set_obj_id, 5, 340);
+      FIELD_B (has_sketch_manager, 290);
+      if (FIELD_VALUE (has_sketch_manager))
+        {
+          // AcRxSketchManager
+          FIELD_BS (last_sketch_tag, 70);
+          FIELD_HANDLE (sketch_owning_view_rep, 4, 330);
+          FIELD_HANDLE (sketch_block_reference, 4, 330);
+          FIELD_BL (num_sketches, 90);
+          REPEAT (num_sketches, sketches, Dwg_VIEWREP_sketch)
+          REPEAT_BLOCK
+              SUB_FIELD_T (sketches[rcount1], classname, 1);
+              SUB_FIELD_BS (sketches[rcount1], sketch_tag, 70);
+              // the AcRxSymbolSketch children: AcRxSectionSketch and
+              // AcRxDetailSketch
+              if (_obj->sketches[rcount1].classname
+                  && !bit_eq_T (_obj->sketches[rcount1].classname,
+                                "AcRxFreeSketch"))
+                {
+                  SUB_FIELD_HANDLE (sketches[rcount1], symbol_obj_id, 4,
+                                    330);
+                  SUB_FIELD_HANDLE (sketches[rcount1], child_view_id, 4,
+                                    330);
+                  SUB_FIELD_HANDLE (sketches[rcount1], definition_entity_id,
+                                    4, 330);
+                }
+              SET_PARENT_OBJ (sketches[rcount1]);
+          END_REPEAT_BLOCK
+          END_REPEAT (sketches)
+        }
+      FIELD_BL (num_cut_definitions, 90);
+      HANDLE_VECTOR (cut_definitions, num_cut_definitions, 3, 360);
+      FIELD_B (has_body_manager, 290);
+      if (FIELD_VALUE (has_body_manager))
+        {
+          // AcDbViewRepBodyManager
+          FIELD_HANDLE (body_manager_id, 4, 330);
+          FIELD_BL (num_bodies, 90);
+          REPEAT (num_bodies, bodies, Dwg_VIEWREP_bodyref)
+          REPEAT_BLOCK
+              MODELDOC_ASSOC_SUB_ID64 (bodies[rcount1], id);
+              SUB_FIELD_HANDLE (bodies[rcount1], ref, 4, 330);
+              SET_PARENT_OBJ (bodies[rcount1]);
+          END_REPEAT_BLOCK
+          END_REPEAT (bodies)
+          FIELD_BL (num_body_overrides, 90);
+          REPEAT (num_body_overrides, body_overrides,
+                  Dwg_VIEWREP_bodyoverride)
+          REPEAT_BLOCK
+              MODELDOC_ASSOC_SUB_ID64 (body_overrides[rcount1], id);
+              SUB_FIELD_BL (body_overrides[rcount1], flags, 90);
+              VIEWREP_OCCPATH (body_overrides[rcount1]);
+              // AcDbCompoundObjectId
+              SUB_FIELD_B (body_overrides[rcount1], has_object, 290);
+              if (_obj->body_overrides[rcount1].has_object)
+                {
+                  VIEWREP_UNKNOWN ("compound object id");
+                }
+              SET_PARENT_OBJ (body_overrides[rcount1]);
+          END_REPEAT_BLOCK
+          END_REPEAT (body_overrides)
+        }
+      FIELD_HANDLE (view_style_id, 5, 340);
+    }
+  START_OBJECT_HANDLE_STREAM;
+DWG_OBJECT_END
+
+#undef vr_body
+#undef vr_feat
+#undef vr_edge
+
+#endif /* DEBUG_CLASSES || IS_FREE */
+
+// dxfname: ACDBVIEWREPBLOCKREFERENCE
+// An AcDbBlockReference, with the layout of an INSERT, and the viewport of
+// its view rep as last handle, the owner_viewport_id. As the
+// ACIDBLOCKREFERENCE.
+DWG_ENTITY (VIEWREPBLOCKREFERENCE)
+  #include "insert.spec"
+  SUBCLASS (AcDbViewRepBlockReference);
+  SINCE (R_13b1) {
+    FIELD_HANDLE (viewport, 4, 330);
+  }
+DWG_ENTITY_END
+
+#if defined (DEBUG_CLASSES) || defined (IS_FREE)
+
+// the abstract parent of the SECTIONLINE and DETAILBOUNDARY. Its handles
+// are symbol_style_id and owning_view_rep.
+#define AcDbViewSymbol_fields                                                 \
+  SUBCLASS (AcDbViewSymbol)                                                   \
+  FIELD_BS (vs_class_version, 70);                                            \
+  DXF { FIELD_HANDLE (symbol_style_id, 5, 340); }                             \
+  FIELD_BD (scale, 40);                                                       \
+  DXF { FIELD_HANDLE (owning_view_rep, 4, 330); }                             \
+  FIELD_BS (sketch_tag, 70)
+
+// AcDbSectionSymbol. The section points are not yet known, an
+// AcDbSectionLineVertexData each: point, bulge, label name, label offset.
+DWG_ENTITY (SECTIONLINE)
+  AcDbViewSymbol_fields;
+  SUBCLASS (AcDbSectionSymbol);
+  FIELD_BS (class_version, 70);
+  FIELD_BL (flags, 90); // 1: half section, 2: view direction left
+  FIELD_BL (unknown_54, 90);
+  FIELD_BL (num_section_points, 90);
+  if (FIELD_VALUE (num_section_points))
+    {
+      VIEWREP_UNKNOWN_REST ("section_points");
+    }
+  COMMON_ENTITY_HANDLE_DATA;
+#ifndef IS_DXF
+  FIELD_HANDLE (symbol_style_id, 5, 340);
+  FIELD_HANDLE (owning_view_rep, 4, 330);
+#endif
+DWG_ENTITY_END
+
+// AcDbDetailSymbol. The vertices are not yet known, an AcDbSymbolVertexData
+// each.
+DWG_ENTITY (DETAILBOUNDARY)
+  AcDbViewSymbol_fields;
+  SUBCLASS (AcDbDetailSymbol);
+  FIELD_BS (class_version, 70); // 0 or 1
+  FIELD_RC (model_edge_type, 280);
+  FIELD_RC (boundary_type, 280);
+  FIELD_3BD (origin, 10);
+  FIELD_2RD (boundary_size, 10);
+  FIELD_T (identifier, 1);
+  FIELD_BL (overridden_properties, 90);
+  FIELD_3BD (model_edge_origin, 10);
+  FIELD_BD (detail_view_scale, 40);
+  FIELD_BD (owning_view_scale, 40);
+  FIELD_3BD (unknown_50, 10);
+  FIELD_3BD (model_edge_direction, 10);
+  if (FIELD_VALUE (class_version) >= 1)
+    {
+      FIELD_BL (num_vertices, 90);
+      if (FIELD_VALUE (num_vertices))
+        {
+          VIEWREP_UNKNOWN_REST ("vertices");
+        }
+    }
+  COMMON_ENTITY_HANDLE_DATA;
+#ifndef IS_DXF
+  FIELD_HANDLE (symbol_style_id, 5, 340);
+  FIELD_HANDLE (owning_view_rep, 4, 330);
+#endif
+DWG_ENTITY_END
+
+// dxfname: ACDBASSOCVIEWREPPROVISIONALPERSSUBENTIDMANAGER
+// An entity. As the ASSOCINVENTORPERSSUBENTIDMANAGER, and an
+// AcDbRevisionGuid, which is unchecked.
+DWG_ENTITY (ASSOCVIEWREPPROVISIONALPERSSUBENTIDMANAGER)
+  SUBCLASS (AcDbAssocViewRepProvisionalPersSubentIdManager);
+  FIELD_BS (class_version, 90);
+#ifdef IS_DXF
+  FIELD_HANDLE (ref, 4, 330);
+#endif
+  MODELDOC_ID64 (id);
+  FIELD_BL (revision_guid_data1, 90);
+  FIELD_BS (revision_guid_data2, 70);
+  FIELD_BS (revision_guid_data3, 70);
+  FIELD_VECTOR_INL (revision_guid_data4, RC, 8, 280);
+  COMMON_ENTITY_HANDLE_DATA;
+#ifndef IS_DXF
+  FIELD_HANDLE (ref, 4, 330);
+#endif
+DWG_ENTITY_END
+
+// dxfname: ACDBASSOCPROJECTEDENTITYPERSSUBENTIDHOLDER
+// The sources are not yet known: an id, an AcDbCompoundObjectId, an
+// AcDbRevisionGuid and an optional matrix each. Also not the trailing graph
+// of the pers subent ids. The AcDbRevisionGuid is unchecked.
+DWG_ENTITY (ASSOCPROJECTEDENTITYPERSSUBENTIDHOLDER)
+  SUBCLASS (AcDbAssocProjectedEntityPersSubentIdHolder);
+  FIELD_BS (class_version, 90); // 0 or 1
+  FIELD_BL (num_sources, 90);
+  if (FIELD_VALUE (num_sources))
+    {
+      VIEWREP_UNKNOWN_REST ("sources");
+    }
+  else
+    {
+      FIELD_BL (current_source_id, 90);
+      DXF { FIELD_HANDLE (projection_provider, 4, 330); }
+      FIELD_BL (revision_guid_data1, 90);
+      FIELD_BS (revision_guid_data2, 70);
+      FIELD_BS (revision_guid_data3, 70);
+      FIELD_VECTOR_INL (revision_guid_data4, RC, 8, 280);
+      FIELD_B (has_transform3d, 290);
+      if (FIELD_VALUE (has_transform3d))
+        {
+          FIELD_VECTOR_N (transform3d, BD, 16, 40);
+        }
+      FIELD_B (has_transform, 290);
+      if (FIELD_VALUE (has_transform))
+        {
+          FIELD_VECTOR_N (transform, BD, 16, 40);
+        }
+      VIEWREP_UNKNOWN_REST ("pers_subent_id_table");
+    }
+  COMMON_ENTITY_HANDLE_DATA;
+#ifndef IS_DXF
+  FIELD_HANDLE (projection_provider, 4, 330);
+#endif
+DWG_ENTITY_END
+
+// dxfname: ACDBASSOCEXTERNALPERSSUBENTIDHOLDER
+// The trailing AcDbAssocSubentIdTable, a graph, is not yet known. The
+// AcDbRevisionGuid is unchecked.
+DWG_ENTITY (ASSOCEXTERNALPERSSUBENTIDHOLDER)
+  SUBCLASS (AcDbAssocExternalPersSubentIdHolder);
+  FIELD_BS (class_version, 90);
+  DXF { FIELD_HANDLE (manager, 3, 360); }
+  FIELD_BL (revision_guid_data1, 90);
+  FIELD_BS (revision_guid_data2, 70);
+  FIELD_BS (revision_guid_data3, 70);
+  FIELD_VECTOR_INL (revision_guid_data4, RC, 8, 280);
+  FIELD_B (has_transform, 290);
+  if (FIELD_VALUE (has_transform))
+    {
+      FIELD_VECTOR_N (transform, BD, 16, 40);
+    }
+  VIEWREP_UNKNOWN_REST ("subent_id_table");
+  COMMON_ENTITY_HANDLE_DATA;
+#ifndef IS_DXF
+  FIELD_HANDLE (manager, 3, 360);
+#endif
+DWG_ENTITY_END
+
+#undef VIEWREP_UNKNOWN
+#undef VIEWREP_UNKNOWN_REST
+#undef VIEWREP_OCCPATH
+#undef VIEWREP_OCCPATH_R2007
 
 // no coverage yet
 DWG_OBJECT (ASSOCARRAYMODIFYACTIONBODY)

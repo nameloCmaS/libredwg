@@ -1357,7 +1357,8 @@ DWG_ENTITY (POLYLINE_3D)
   }
   PRE (R_13b1)
   {
-    if (R11OPTS (1)) {
+    // the flag is already written above
+    if (R11OPTS (1) && !DXF_PRE_R13_FROM_LATER) {
       FIELD_CAST (flag, RC, BS, 70);
       LOG_FLAG_POLYLINE
     }
@@ -2135,7 +2136,8 @@ DWG_ENTITY (POLYLINE_PFACE)
     FIELD_VALUE (has_vertex) = 1;
   }
   PRE (R_13b1) {
-    if (R11OPTS (1)) {
+    // the flag is already written above
+    if (R11OPTS (1) && !DXF_PRE_R13_FROM_LATER) {
       FIELD_CAST (flag, RC, BS, 70);
       LOG_FLAG_POLYLINE
     }
@@ -2586,9 +2588,59 @@ DWG_ENTITY (VIEWPORT)
       }
     }
   }
-  DXF {
+#ifdef IS_DXF
+  if (!DXF_PRE_R13_FROM_LATER) {
     FIELD_HANDLE0 (visualstyle, 5, 348);
   }
+  else if (dat->from_version >= R_2000b) {
+    // A pre-R13 VIEWPORT has its view in the extended data ACAD MVIEW,
+    // which are entity fields since r2000.
+    const BITCODE_BL status = FIELD_VALUE (status_flag);
+    VALUE_TFF ("ACAD", 1001);
+    VALUE_TFF ("MVIEW", 1000);
+    VALUE_TFF ("{", 1002);
+    VALUE_RS (16, 1070); // the version of these data
+    VALUE_3BD (_obj->view_target, 1010);
+    VALUE_3BD (_obj->VIEWDIR, 1010);
+    VALUE_RD (_obj->VIEWTWIST, 1040);
+    VALUE_RD (_obj->VIEWSIZE, 1040);
+    VALUE_RD (_obj->VIEWCTR.x, 1040);
+    VALUE_RD (_obj->VIEWCTR.y, 1040);
+    VALUE_RD (_obj->LENSLENGTH, 1040);
+    VALUE_RD (_obj->FRONTZ, 1040);
+    VALUE_RD (_obj->BACKZ, 1040);
+    VALUE_RS (status & 0x1f, 1070);           // VIEWMODE
+    VALUE_RS (_obj->circle_zoom, 1070);
+    VALUE_RS (status & 0x80 ? 1 : 0, 1070);   // fast zoom
+    VALUE_RS ((status >> 5) & 3, 1070);       // UCSICON
+    VALUE_RS (status & 0x100 ? 1 : 0, 1070);  // snap on
+    VALUE_RS (status & 0x200 ? 1 : 0, 1070);  // grid on
+    VALUE_RS (status & 0x400 ? 1 : 0, 1070);  // isometric snap style
+    VALUE_RS (status & 0x1000 ? 1 : status & 0x2000 ? 2 : 0,
+              1070);                          // SNAPISOPAIR
+    VALUE_RD (_obj->SNAPANG, 1040);
+    VALUE_RD (_obj->SNAPBASE.x, 1040);
+    VALUE_RD (_obj->SNAPBASE.y, 1040);
+    VALUE_RD (_obj->SNAPUNIT.x, 1040);
+    VALUE_RD (_obj->SNAPUNIT.y, 1040);
+    VALUE_RD (_obj->GRIDUNIT.x, 1040);
+    VALUE_RD (_obj->GRIDUNIT.y, 1040);
+    VALUE_RS (status & 0x800 ? 1 : 0, 1070);  // hidden in plot
+    VALUE_TFF ("{", 1002);                    // the frozen layers
+    if (_obj->frozen_layers)
+      {
+        for (vcount = 0; vcount < _obj->num_frozen_layers; vcount++)
+          {
+            Dwg_Object *layer
+                = dwg_ref_object (dwg, _obj->frozen_layers[vcount]);
+            if (layer && layer->fixedtype == DWG_TYPE_LAYER)
+              VALUE_T (layer->tio.object->tio.LAYER->name, 1003);
+          }
+      }
+    VALUE_TFF ("}", 1002);
+    VALUE_TFF ("}", 1002);
+  }
+#endif
 
   SINCE (R_2007) {
     FIELD_B (use_default_lights, 292);
@@ -2851,9 +2903,15 @@ DWG_OBJECT (DICTIONARY)
 
 #ifdef IS_DXF
   if (FIELD_VALUE (itemhandles) && FIELD_VALUE (texts)) {
-     REPEAT (numitems, texts, T)
+     REPEAT (numitems, texts, BITCODE_T)
       {
         int dxf = FIELD_VALUE (is_hardowner) & 1 ? 360 : 350;
+        // Skip an entry without name and without object: readers pair the
+        // 3 and 350/360 groups, and an empty name shifts all pairs after it
+        if (bit_empty_T (FIELD_VALUE (texts[rcount1]))
+            && (!_obj->itemhandles[rcount1]
+                || !_obj->itemhandles[rcount1]->absolute_ref))
+          continue;
         // ACAD_SORTENTS, ACAD_FILTER and SPATIAL are always hard 360
         if (dxf == 350)
           {
@@ -2921,9 +2979,14 @@ DWG_OBJECT (DICTIONARYWDFLT)
   VALUEOUTOFBOUNDS (numitems, 10000)
 #ifdef IS_DXF
     if (FIELD_VALUE (itemhandles) && FIELD_VALUE (texts)) {
-      REPEAT (numitems, texts, T)
+      REPEAT (numitems, texts, BITCODE_T)
       {
         int dxf = FIELD_VALUE (is_hardowner) & 1 ? 360 : 350;
+        // Skip an entry without name and without object, as in DICTIONARY
+        if (bit_empty_T (FIELD_VALUE (texts[rcount1]))
+            && (!_obj->itemhandles[rcount1]
+                || !_obj->itemhandles[rcount1]->absolute_ref))
+          continue;
         {
           // No entry for an object not written to the DXF (missing, of
           // an undecoded class, or of a class left out of the DXF): AUDIT
@@ -3401,6 +3464,10 @@ DWG_TABLE (BLOCK_HEADER)
       FIELD_NUM_INSERTS (num_inserts, RL, 0);
       FIELD_T (description, 4);
 
+      ENCODER {
+        if (!FIELD_VALUE (preview)) // an imported size without its data
+          FIELD_VALUE (preview_size) = 0;
+      }
 #ifndef IS_JSON
       FIELD_BL (preview_size, 0);
 #endif
@@ -3830,6 +3897,11 @@ DWG_TABLE (LTYPE)
   FIELD_RCu (numdashes, 73);
   DXF {
     FIELD_BD (pattern_len, 40);
+    // the dashes of a pre-R13 LTYPE are only lengths, no shapes nor texts
+    if (DXF_PRE_R13_FROM_LATER && _obj->dashes) {
+      for (rcount1 = 0; rcount1 < _obj->numdashes; rcount1++)
+        VALUE_RD (_obj->dashes[rcount1].length, 49);
+    }
   } else {
     PRE (R_13b1)
     {
@@ -4968,7 +5040,6 @@ DWG_ENTITY (HATCH)
   FIELD_B (is_solid_fill, 70); //default: 1, pattern_fill: 0
   FIELD_B (is_associative, 71);
   FIELD_BL (num_paths, 91);
-  VALUEOUTOFBOUNDS (num_paths, 10000)
   REPEAT (num_paths, paths, Dwg_HATCH_Path)
   REPEAT_BLOCK
       SUB_FIELD_BL (paths[rcount1], flag, 92);
@@ -5256,7 +5327,6 @@ DWG_ENTITY (MPOLYGON)
   // the loops of the embedded hatch, all polylines. The closing point is
   // not stored.
   FIELD_BL (num_loops, 91);
-  VALUEOUTOFBOUNDS (num_loops, 10000)
   REPEAT (num_loops, loops, Dwg_MPOLYGON_Loop)
   REPEAT_BLOCK
       SUB_FIELD_B (loops[rcount1], closed, 73);
@@ -5316,7 +5386,6 @@ DWG_ENTITY (MPOLYGON)
   FIELD_2RD (offset_vector, 11);
   // the loops which are not in the hatch
   FIELD_BL (num_degenerate_loops, 99);
-  VALUEOUTOFBOUNDS (num_degenerate_loops, 10000)
   REPEAT (num_degenerate_loops, degenerate_loops, Dwg_MPOLYGON_Loop)
   REPEAT_BLOCK
       SUB_FIELD_B (degenerate_loops[rcount1], closed, 73);
@@ -5366,7 +5435,7 @@ DWG_ENTITY (IMAGE)
   FIELD_BL (class_version, 90);
   if (FIELD_VALUE (class_version) > 10)
     return DWG_ERR_VALUEOUTOFBOUNDS;
-  FIELD_3DPOINT (pt0, 10);
+  FIELD_3DPOINT (origin, 10);
   FIELD_3DPOINT (uvec, 11);
   FIELD_3DPOINT (vvec, 12);
   FIELD_2RD (image_size, 13);
@@ -5406,7 +5475,9 @@ DWG_ENTITY (IMAGE)
   }
   FIELD_BS (clip_boundary_type, 71); // 1 rect, 2 polygon
   if (FIELD_VALUE (clip_boundary_type) == 1)
-    FIELD_VALUE (num_clip_verts) = 2;
+    {
+      DECODER { FIELD_VALUE (num_clip_verts) = 2; }
+    }
   else
     FIELD_BL (num_clip_verts, 91);
   FIELD_2RD_VECTOR (clip_verts, num_clip_verts, 14);
@@ -6013,11 +6084,43 @@ DWG_ENTITY (PROXY_ENTITY)
   SINCE (R_2000b) {
     FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
   }
-  // as PROXY_OBJECT: version | maint_version << 16 (ODA 20.4.90), not << 8
+#ifdef IS_FREE
+  FIELD_T (class_name, 0);
+#else
+  SINCE (R_2004) {
+    // "cn:" and the C++ name of the class. With r2007+ it is the first
+    // string of the string stream, which the raw data holds.
+#ifdef IS_ENCODER
+    if (dat->version < R_2007)
+      {
+        if (!_obj->class_name)
+          {
+            const BITCODE_BL _i = _obj->class_id - 500;
+            char _cn[256];
+            strcpy (_cn, "cn:");
+            if (_obj->class_id >= 500 && _i < dwg->num_classes
+                && dwg->dwg_class[_i].cppname)
+              {
+                char *_u8 = bit_T_to_utf8 (dwg->dwg_class[_i].cppname);
+                if (_u8)
+                  {
+                    strncat (_cn, _u8, sizeof (_cn) - 4);
+                    bit_free_T_utf8 (_u8, dwg->dwg_class[_i].cppname);
+                  }
+              }
+            _obj->class_name = bit_utf8_to_T (_cn);
+          }
+        FIELD_T (class_name, 0);
+      }
+#elif !defined(IS_DXF)
+    FIELD_T (class_name, 0);
+#endif
+  }
+#endif
   PRE (R_2018) {
     FIELD_BLx (version, 95);
-    FIELD_VALUE (maint_version) = FIELD_VALUE (version) >> 16;
-    FIELD_VALUE (dwg_version) = FIELD_VALUE (version) & 0xffff;
+    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 16;
+    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xffff;
     LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
   }
@@ -6032,8 +6135,7 @@ DWG_ENTITY (PROXY_ENTITY)
   SINCE (R_2018) {
     FIELD_BLx (dwg_version, 0);
     FIELD_BLx (maint_version, 0);
-    FIELD_VALUE (version)
-        = (FIELD_VALUE (maint_version) << 16) | FIELD_VALUE (dwg_version);
+    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 16) + FIELD_VALUE(dwg_version);
     DXF {
       FIELD_BLx (version, 95);
     }
@@ -6104,8 +6206,18 @@ DWG_ENTITY (PROXY_ENTITY)
     LOG_TRACE_TF (_obj->data, (_obj->data_numbits / 8) + (_obj->data_numbits % 8 ? 1 : 0));
   }
   ENCODER {
-    LOG_TRACE ("data_numbits: " FORMAT_BL " [ 93]\n", _obj->data_numbits);
-    bit_write_bits (dat, _obj->data, _obj->data_numbits);
+    BITCODE_RC *_data = _obj->data;
+    BITCODE_BL _nbits = _obj->data_numbits;
+    // The DXF groups of a proxy from a DXF have their texts in the data
+    // until r2004, and in the string stream since r2007.
+    const bool _conv
+        = _obj->from_dxf && _obj->data
+          && (dwg->header.from_version >= R_2007) != (dat->version >= R_2007)
+          && !dwg_proxy_dxf_data (obj, dat->version, &_data, &_nbits);
+    LOG_TRACE ("data_numbits: " FORMAT_BL " [ 93]\n", _nbits);
+    bit_write_bits (dat, _data, _nbits);
+    if (_conv)
+      free (_data);
   }
   DXF_OR_PRINT {
     unsigned bytes = _obj->data_numbits / 8;
@@ -6120,7 +6232,8 @@ DWG_ENTITY (PROXY_ENTITY)
 #ifdef IS_ENCODER
   // the raw r2007+ data already holds the string stream and its footer, as
   // in PROXY_OBJECT, also from a DXF or JSON of a r2007+ source.
-  if (dat->version >= R_2007 && dwg->header.from_version >= R_2007)
+  if (dat->version >= R_2007
+      && (dwg->header.from_version >= R_2007 || _obj->from_dxf))
     str_dat = dat;
 #endif
   COMMON_ENTITY_HANDLE_DATA;
@@ -6130,7 +6243,8 @@ DWG_ENTITY (PROXY_ENTITY)
     unsigned char opts = dat->opts;
     dat->opts &= 0xf0;
     _obj->num_objids = 0;
-    while (hdl_dat->byte < hdl_dat->size)
+    // up to the last full byte, the rest is padding
+    while (bit_position (hdl_dat) + 8 <= hdl_dat->size * 8)
       {
         Dwg_Handle hdl;
         if (bit_read_H (hdl_dat, &hdl))
@@ -6159,10 +6273,12 @@ DWG_ENTITY (PROXY_ENTITY)
               unsigned code = _obj->objids[rcount1]->handleref.code;
               switch (code)
                 {
-                case 2: dxf = 330; break;
-                case 3: dxf = 340; break;
-                case 4: case 6: case 8: case 10: case 12: dxf = 350; break;
-                case 5: dxf = 360; break;
+                // DXF 330 soft pointer, 340 hard pointer, 350 soft owner
+                // and 360 hard owner are the DWG handle codes 4, 5, 2 and 3
+                case 2: dxf = 350; break;
+                case 3: dxf = 360; break;
+                case 4: case 6: case 8: case 10: case 12: dxf = 330; break;
+                case 5: dxf = 340; break;
                 default: LOG_ERROR ("Illegal %s objids[%u].code %u", obj->name,
                                     rcount1, code);
                 }
@@ -6227,36 +6343,39 @@ DWG_OBJECT (PROXY_OBJECT)
     FIELD_BL (class_id, 91); // R2000+, ODA 20.4.90
 #endif
   }
-  // AC1018 only: a TV "cn:" + the class's C++ name follows class_id
-  // ("cn:AeccDbTreeNode", with the NUL in the length), in every proxy of
-  // AutoCAD's R2004 files. Not in its R2000 files, not in r2007+ (the
-  // version follows class_id there). Not in ODA 20.4.90. Derived from the
-  // class when writing, so it is not stored.
-  VERSIONS (R_2004, R_2004)
-  {
-#if defined(IS_DECODER)
-    {
-      BITCODE_TV cn = bit_read_TV (dat);
-      LOG_TRACE ("classname: \"%s\" [TV 0]\n", cn ? cn->str : "");
-      free (cn);
-    }
-#elif defined(IS_ENCODER)
-    {
-      char cn[512] = "cn:";
-      if (_obj->class_id >= 500
-          && _obj->class_id - 500 < (BITCODE_BL)dwg->num_classes)
-        {
-          const Dwg_Class *klass = &dwg->dwg_class[_obj->class_id - 500];
-          char *cpp = bit_T_to_utf8 (klass->cppname);
-          if (cpp)
-            snprintf (cn, sizeof (cn), "cn:%s", cpp);
-          bit_free_T_utf8 (cpp, klass->cppname);
-        }
-      bit_write_TV_cstr (dat, cn);
-      LOG_TRACE ("classname: \"%s\" [TV 0]\n", cn);
-    }
+#ifdef IS_FREE
+  FIELD_T (class_name, 0);
+#else
+  SINCE (R_2004) {
+    // "cn:" and the C++ name of the class. With r2007+ it is the first
+    // string of the string stream, which the raw data holds.
+#ifdef IS_ENCODER
+    if (dat->version < R_2007)
+      {
+        if (!_obj->class_name)
+          {
+            const BITCODE_BL _i = _obj->class_id - 500;
+            char _cn[256];
+            strcpy (_cn, "cn:");
+            if (_obj->class_id >= 500 && _i < dwg->num_classes
+                && dwg->dwg_class[_i].cppname)
+              {
+                char *_u8 = bit_T_to_utf8 (dwg->dwg_class[_i].cppname);
+                if (_u8)
+                  {
+                    strncat (_cn, _u8, sizeof (_cn) - 4);
+                    bit_free_T_utf8 (_u8, dwg->dwg_class[_i].cppname);
+                  }
+              }
+            _obj->class_name = bit_utf8_to_T (_cn);
+          }
+        FIELD_T (class_name, 0);
+      }
+#elif !defined(IS_DXF)
+    FIELD_T (class_name, 0);
 #endif
   }
+#endif
   // ODA 20.4.90: before R2018 "a bitwise OR of the version and the
   // maintenance version, shifted 16 bits to the left". AutoCAD writes e.g.
   // 95 = 14811165 = 226 << 16 | 29 before R2018, and 71 = 29 and 97 = 226 in
@@ -6264,8 +6383,8 @@ DWG_OBJECT (PROXY_OBJECT)
   // (0xE21D) as ePermanentlyErased.
   PRE (R_2018) {
     FIELD_BLx (version, 95);
-    FIELD_VALUE (maint_version) = FIELD_VALUE (version) >> 16;
-    FIELD_VALUE (dwg_version) = FIELD_VALUE (version) & 0xffff;
+    FIELD_VALUE (maint_version) = FIELD_VALUE(version) >> 16;
+    FIELD_VALUE (dwg_version) = FIELD_VALUE(version) & 0xffff;
     LOG_TRACE ("> maint_version: %x\n", _obj->maint_version);
     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
   }
@@ -6320,19 +6439,29 @@ DWG_OBJECT (PROXY_OBJECT)
     LOG_TRACE_TF (_obj->data, (_obj->data_numbits / 8) + (_obj->data_numbits % 8 ? 1 : 0));
   }
   ENCODER {
+    BITCODE_RC *_data = _obj->data;
     BITCODE_BL _nbits = _obj->data_numbits;
+    // The DXF groups of a proxy from a DXF have their texts in the data
+    // until r2004, and in the string stream since r2007.
+    const bool _conv
+        = _obj->from_dxf && _obj->data
+          && (dwg->header.from_version >= R_2007) != (dat->version >= R_2007)
+          && !dwg_proxy_dxf_data (obj, dat->version, &_data, &_nbits);
     // ODA only reads a whole number of bytes in r2000-r2004, which the DXF
     // of AutoCAD (161) does not have.
-    if ((dwg->opts & DWG_OPTS_INDXF) && dat->version < R_2007)
+    if (!_obj->from_dxf && (dwg->opts & DWG_OPTS_INDXF)
+        && dat->version < R_2007)
       _nbits = (_nbits + 7) & ~7U;
     LOG_TRACE ("data_numbits: " FORMAT_BL " [ 93]\n", _nbits);
 #ifdef IS_ENCODER // encode.c's static function
-    if (dat->version < R_2007 && dwg->header.from_version >= R_2007
+    if (!_conv && dat->version < R_2007 && dwg->header.from_version >= R_2007
         && !(dwg->opts & DWG_OPTS_INDXF))
       encode_proxy_data_pre_r2007 (dat, _obj->data, _obj->data_numbits);
     else
 #endif
-      bit_write_bits (dat, _obj->data, _nbits);
+      bit_write_bits (dat, _data, _nbits);
+    if (_conv)
+      free (_data);
   }
   DXF_OR_PRINT {
     unsigned bytes = _obj->data_numbits / 8;
@@ -6352,8 +6481,13 @@ DWG_OBJECT (PROXY_OBJECT)
     // with no second footer. Not so from the DXF of AutoCAD (161) or for
     // pre-r2007 output.
     Bit_Chain *_ostr = str_dat;
-    str_dat = (dat->version >= R_2007 && dwg->header.from_version >= R_2007
-               && (!(dwg->opts & DWG_OPTS_INDXF) || _obj->raw_data))
+    str_dat = (dat->version >= R_2007
+               && ((dwg->header.from_version >= R_2007
+                    && (!(dwg->opts & DWG_OPTS_INDXF) || _obj->raw_data))
+                   // the DXF groups, converted or with their string stream
+                   || (_obj->from_dxf
+                       && (dwg->header.from_version < R_2007
+                           || _obj->raw_data))))
                   ? dat
                   : _ostr;
     START_OBJECT_HANDLE_STREAM;

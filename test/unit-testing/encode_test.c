@@ -22,10 +22,10 @@ extern unsigned int loglevel;
 #include "decode.h"
 #include "tests_common.h"
 
-// from in_json.h
-extern int dwg_read_json (Bit_Chain *restrict dat, Dwg_Data *restrict dwg);
 // from in_dxf.h
 extern int dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg);
+// from in_json.h
+extern int dwg_read_json (Bit_Chain *restrict dat, Dwg_Data *restrict dwg);
 // from out_json.h
 extern int dwg_write_json_dat (Bit_Chain *restrict dat,
                                Dwg_Data *restrict dwg);
