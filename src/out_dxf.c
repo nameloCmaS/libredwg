@@ -4502,9 +4502,6 @@ dxf_common_entity_handle_data (Bit_Chain *restrict dat,
   int error = 0;
   BITCODE_BL vcount = 0;
 
-  if (dat->version < R_13b1 && dat->from_version >= R_13b1
-      && dxf_r12_in_pspace (obj))
-    VALUE_RS (1, 67);
   // clang-format off
   if (dat->version >= R_13b1)
     {
