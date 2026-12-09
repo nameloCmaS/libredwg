@@ -60,6 +60,11 @@
           LOG_TRACE("size: %d [RS]", obj->size);
           LOG_POS;
         }
+        // AutoCAD writes the 67 before the 8
+        DXF {
+          if (R11FLAG (FLAG_R11_HAS_PSPACE))
+            VALUE_RC (1, 67);
+        }
         if (obj->fixedtype != DWG_TYPE_JUMP)
           FIELD_HANDLE (layer, 2, 8);
       }
@@ -226,7 +231,6 @@
 #ifdef IS_DECODER
         _ent->entmode = 1;
 #endif
-        DXF { VALUE_RC (1, 67); }
         FIELD_RC (extra_r11, 0);
 #ifdef IS_DECODER
         if (_obj->extra_r11)
