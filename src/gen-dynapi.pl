@@ -795,6 +795,7 @@ $DXF{$n}->{'color.rgb'}     = 420;                            # handle 420?
 $DXF{$n}->{'color.book'}    = 430;
 $DXF{$n}->{'color.alpha'}   = 440;
 $DXF{$n}->{'paper_r11'}     = 67;
+$DXF{$n}->{'entmode'}       = 67;    # written as a VALUE
 $DXF{$n}->{'plotstyle'}     = 390;
 $DXF{$n}->{'ownerhandle'}   = 330;
 $DXF{$n}->{'xdicobjhandle'} = 360;

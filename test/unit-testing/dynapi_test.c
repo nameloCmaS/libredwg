@@ -34506,6 +34506,63 @@ static int test_ASSOCARRAYACTIONBODY (const Dwg_Object *obj)
     assocarrayactionbody->aab_version--;
   }
   {
+    BITCODE_BL aap_version;
+    if (dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "aap_version", &aap_version, NULL)
+        && aap_version == assocarrayactionbody->aap_version)
+      pass ();
+    else
+      fail ("ASSOCARRAYACTIONBODY.aap_version [BL] %u != %u", assocarrayactionbody->aap_version, aap_version);
+    aap_version++;
+    if (dwg_dynapi_entity_set_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "aap_version", &aap_version, 0)
+        && aap_version == assocarrayactionbody->aap_version)
+      pass ();
+    else
+      fail ("ASSOCARRAYACTIONBODY.aap_version [BL] set+1 %u != %u", assocarrayactionbody->aap_version, aap_version);
+    assocarrayactionbody->aap_version--;
+  }
+  {
+    Dwg_ASSOCARRAYITEM* array_items;
+    BITCODE_BL count = 0;
+    if (dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "num_array_items", &count, NULL)
+        && dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "array_items", &array_items, NULL)
+        && array_items == assocarrayactionbody->array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYACTIONBODY.array_items [Dwg_ASSOCARRAYITEM*] * %u num_array_items", count);
+  }
+  {
+    BITCODE_T item_classname;
+    if (dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "item_classname", &item_classname, NULL)
+        && item_classname
+           ? bit_eq_T_T (item_classname, assocarrayactionbody->item_classname)
+           : !assocarrayactionbody->item_classname)
+      pass ();
+    else
+      {
+        char *_s1 = bit_T_to_utf8 (item_classname);
+        char *_s2 = bit_T_to_utf8 (assocarrayactionbody->item_classname);
+        fail ("ASSOCARRAYACTIONBODY.item_classname [T] '%s' <> '%s'", _s1 ? _s1 : "",
+              _s2 ? _s2 : "");
+        bit_free_T_utf8 (_s1, item_classname);
+        bit_free_T_utf8 (_s2, assocarrayactionbody->item_classname);
+      }
+  }
+  {
+    BITCODE_BL num_array_items;
+    if (dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "num_array_items", &num_array_items, NULL)
+        && num_array_items == assocarrayactionbody->num_array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYACTIONBODY.num_array_items [BL] %u != %u", assocarrayactionbody->num_array_items, num_array_items);
+    num_array_items++;
+    if (dwg_dynapi_entity_set_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "num_array_items", &num_array_items, 0)
+        && num_array_items == assocarrayactionbody->num_array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYACTIONBODY.num_array_items [BL] set+1 %u != %u", assocarrayactionbody->num_array_items, num_array_items);
+    assocarrayactionbody->num_array_items--;
+  }
+  {
     Dwg_ASSOCPARAMBASEDACTIONBODY pab;
     if (dwg_dynapi_entity_value (assocarrayactionbody, "ASSOCARRAYACTIONBODY", "pab", &pab, NULL)
         && !memcmp (&pab, &assocarrayactionbody->pab, sizeof (Dwg_ASSOCPARAMBASEDACTIONBODY)))
@@ -34597,6 +34654,48 @@ static int test_ASSOCARRAYMODIFYACTIONBODY (const Dwg_Object *obj)
     assocarraymodifyactionbody->aab_version--;
   }
   {
+    BITCODE_BL aap_version;
+    if (dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "aap_version", &aap_version, NULL)
+        && aap_version == assocarraymodifyactionbody->aap_version)
+      pass ();
+    else
+      fail ("ASSOCARRAYMODIFYACTIONBODY.aap_version [BL] %u != %u", assocarraymodifyactionbody->aap_version, aap_version);
+    aap_version++;
+    if (dwg_dynapi_entity_set_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "aap_version", &aap_version, 0)
+        && aap_version == assocarraymodifyactionbody->aap_version)
+      pass ();
+    else
+      fail ("ASSOCARRAYMODIFYACTIONBODY.aap_version [BL] set+1 %u != %u", assocarraymodifyactionbody->aap_version, aap_version);
+    assocarraymodifyactionbody->aap_version--;
+  }
+  {
+    Dwg_ASSOCARRAYITEM* array_items;
+    BITCODE_BL count = 0;
+    if (dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "num_array_items", &count, NULL)
+        && dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "array_items", &array_items, NULL)
+        && array_items == assocarraymodifyactionbody->array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYMODIFYACTIONBODY.array_items [Dwg_ASSOCARRAYITEM*] * %u num_array_items", count);
+  }
+  {
+    BITCODE_T item_classname;
+    if (dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "item_classname", &item_classname, NULL)
+        && item_classname
+           ? bit_eq_T_T (item_classname, assocarraymodifyactionbody->item_classname)
+           : !assocarraymodifyactionbody->item_classname)
+      pass ();
+    else
+      {
+        char *_s1 = bit_T_to_utf8 (item_classname);
+        char *_s2 = bit_T_to_utf8 (assocarraymodifyactionbody->item_classname);
+        fail ("ASSOCARRAYMODIFYACTIONBODY.item_classname [T] '%s' <> '%s'", _s1 ? _s1 : "",
+              _s2 ? _s2 : "");
+        bit_free_T_utf8 (_s1, item_classname);
+        bit_free_T_utf8 (_s2, assocarraymodifyactionbody->item_classname);
+      }
+  }
+  {
     Dwg_ARRAYITEMLOCATOR* items;
     BITCODE_BL count = 0;
     if (dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "num_items", &count, NULL)
@@ -34605,6 +34704,21 @@ static int test_ASSOCARRAYMODIFYACTIONBODY (const Dwg_Object *obj)
       pass ();
     else
       fail ("ASSOCARRAYMODIFYACTIONBODY.items [Dwg_ARRAYITEMLOCATOR*] * %u num_items", count);
+  }
+  {
+    BITCODE_BL num_array_items;
+    if (dwg_dynapi_entity_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "num_array_items", &num_array_items, NULL)
+        && num_array_items == assocarraymodifyactionbody->num_array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYMODIFYACTIONBODY.num_array_items [BL] %u != %u", assocarraymodifyactionbody->num_array_items, num_array_items);
+    num_array_items++;
+    if (dwg_dynapi_entity_set_value (assocarraymodifyactionbody, "ASSOCARRAYMODIFYACTIONBODY", "num_array_items", &num_array_items, 0)
+        && num_array_items == assocarraymodifyactionbody->num_array_items)
+      pass ();
+    else
+      fail ("ASSOCARRAYMODIFYACTIONBODY.num_array_items [BL] set+1 %u != %u", assocarraymodifyactionbody->num_array_items, num_array_items);
+    assocarraymodifyactionbody->num_array_items--;
   }
   {
     BITCODE_BL num_items;
@@ -62387,12 +62501,12 @@ static int test_MTEXTATTRIBUTEOBJECTCONTEXTDATA (const Dwg_Object *obj)
     mtextattributeobjectcontextdata->class_version--;
   }
   {
-    Dwg_Object_SCALE context;
+    Dwg_Object_MTEXTOBJECTCONTEXTDATA context;
     if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context", &context, NULL)
-        && !memcmp (&context, &mtextattributeobjectcontextdata->context, sizeof (Dwg_Object_SCALE)))
+        && !memcmp (&context, &mtextattributeobjectcontextdata->context, sizeof (Dwg_Object_MTEXTOBJECTCONTEXTDATA)))
         pass ();
     else
-        fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context [Dwg_Object_SCALE]");
+        fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context [Dwg_Object_MTEXTOBJECTCONTEXTDATA]");
   }
   {
     BITCODE_B enable_context;

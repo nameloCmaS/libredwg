@@ -748,6 +748,12 @@ downconvert_TABLESTYLE (Dwg_Object *restrict obj)
       _obj->horiz_cell_margin = _obj->sty.cellstyle.horiz_margin;
       _obj->vert_cell_margin = _obj->sty.cellstyle.vert_margin;
     }
+  else
+    {
+      // not overridden: AutoCAD writes its default cell margin
+      _obj->horiz_cell_margin = 0.06;
+      _obj->vert_cell_margin = 0.06;
+    }
 }
 
 // Fill a R2010 cell style from a pre-R2010 rowstyle.
@@ -948,6 +954,181 @@ downconvert_MLEADERSTYLE (Dwg_Object *restrict obj)
   oo->eed[idx].size = 0;
   oo->eed[idx].raw = NULL;
   oo->eed[idx].data = NULL;
+}
+
+/* A layer name of r2007+ may start with '*' (the system layer
+ *ADSK_SYSTEM_LIGHTS); AutoCAD drops it when saving to an older release. */
+void
+downconvert_layer_name (Dwg_Object *restrict obj)
+{
+  Dwg_Object_LAYER *_obj;
+  if (obj->fixedtype != DWG_TYPE_LAYER || !obj->tio.object)
+    return;
+  _obj = obj->tio.object->tio.LAYER;
+  if (bit_empty_T (_obj->name))
+    return;
+  if (T_IS_TU (_obj->name))
+    {
+      BITCODE_TU wname = T_TU (_obj->name);
+      size_t len;
+      if (wname[0] != '*' || !wname[1])
+        return;
+      len = bit_wcs2len (wname);
+      memmove (wname, wname + 1, len * sizeof (*wname)); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
+    }
+  else
+    {
+      char *name = _obj->name->str;
+      size_t len;
+      if (name[0] != '*' || !name[1])
+        return;
+      len = strlen (name);
+      memmove (name, name + 1, len); // with the zero
+      _obj->name->len = (BITCODE_RL)(len - 1);
+    }
+  _obj->name->flags = 0; // changed in-place: scan again
+  LOG_TRACE ("LAYER.name: the leading '*' dropped\n");
+}
+
+/* Objects whose format changed in r2010 (VISUALSTYLE, SUN) carry, when
+   AutoCAD saves them to an older release, the ACAD EED
+   1000 "AcDbSavedByObjectVersion", 1070 0. */
+void
+downconvert_saved_by_version (Dwg_Object *restrict obj)
+{
+  static const char tag[] = "AcDbSavedByObjectVersion";
+  const unsigned len = sizeof (tag) - 1; // 24
+  Dwg_Data *dwg = obj->parent;
+  Dwg_Object_Object *oo;
+  Dwg_Object_APPID *appid;
+  BITCODE_H hdl;
+  BITCODE_RLL eedhdl;
+  BITCODE_BL oindex;
+  unsigned int idx, i;
+  const BITCODE_BS type = obj->fixedtype;
+  const int is_tu = dwg->header.version >= R_2007;
+
+  if (!obj->tio.object)
+    return;
+  oindex = obj->index;
+  hdl = dwg_find_tablehandle_silent (dwg, "ACAD", "APPID");
+  if (hdl)
+    eedhdl = hdl->handleref.value;
+  else
+    {
+      appid = dwg_add_APPID (dwg, "ACAD");
+      if (!appid)
+        return;
+      eedhdl = dwg_obj_generic_handlevalue (appid);
+    }
+  obj = &dwg->object[oindex]; // obj may have moved
+  if (obj->fixedtype != type || !obj->tio.object)
+    return;
+  oo = obj->tio.object;
+  if (dwg_has_eed_appid (oo, eedhdl))
+    return;
+  idx = oo->num_eed;
+  oo->num_eed += 2;
+  oo->eed = (Dwg_Eed *)realloc (oo->eed, (oo->num_eed + 1) * sizeof (Dwg_Eed));
+  memset (&oo->eed[idx], 0, 3 * sizeof (Dwg_Eed));
+  dwg_add_handle (&oo->eed[idx].handle, 5, eedhdl, NULL);
+  // string item: code, length, codepage (TV) or TU chars, + the 70 item
+  oo->eed[idx].size = is_tu ? 1 + 2 + 2 * len + 3 : 1 + 1 + 2 + len + 3;
+  oo->eed[idx].data = (Dwg_Eed_Data *)calloc (EED_SZ (8 + 2 * (len + 1)), 1);
+  oo->eed[idx].data->code = 0;
+  if (is_tu)
+    {
+      oo->eed[idx].data->u.eed_0_r2007.length = len;
+      oo->eed[idx].data->u.eed_0_r2007.is_tu = 1;
+      for (i = 0; i < len; i++)
+        oo->eed[idx].data->u.eed_0_r2007.string[i] = (DWGCHAR)tag[i];
+    }
+  else
+    {
+      oo->eed[idx].data->u.eed_0.length = len;
+      oo->eed[idx].data->u.eed_0.codepage = 30;
+      memcpy (oo->eed[idx].data->u.eed_0.string, tag, len + 1);
+    }
+  idx++;
+  oo->eed[idx].size = 0;
+  oo->eed[idx].data = (Dwg_Eed_Data *)calloc (EED_SZ (3), 1);
+  oo->eed[idx].data->code = 70;
+  oo->eed[idx].data->u.eed_70.rs = 0;
+}
+
+/* An r2000 PROXY_OBJECT written from r2004+ carries, as AutoCAD writes it,
+   the ACAD EED 1000 "AcRTDxfName", 1000 <the class's DXF name> (e.g.
+   "AECC_TREE_NODE", on every proxy). r2004 has the "cn:" class name field
+   instead, r2007+ neither. */
+void
+downconvert_proxy_dxfname (Dwg_Object *restrict obj)
+{
+  static const char tag[] = "AcRTDxfName";
+  const unsigned len = sizeof (tag) - 1; // 11
+  Dwg_Data *dwg = obj->parent;
+  Dwg_Object_Object *oo;
+  Dwg_Object_APPID *appid;
+  Dwg_Object_PROXY_OBJECT *_obj;
+  BITCODE_H hdl;
+  BITCODE_RLL eedhdl;
+  BITCODE_BL oindex;
+  const char *dxfname;
+  unsigned int idx, nlen;
+
+  if (!obj->tio.object || !obj->tio.object->tio.PROXY_OBJECT)
+    return;
+  _obj = obj->tio.object->tio.PROXY_OBJECT;
+  if (_obj->class_id < 500
+      || _obj->class_id - 500 >= (BITCODE_BL)dwg->num_classes)
+    return;
+  dxfname = dwg->dwg_class[_obj->class_id - 500].dxfname;
+  if (!dxfname || !*dxfname)
+    return;
+  nlen = (unsigned)strlen (dxfname);
+  if (nlen > 255)
+    return;
+  oindex = obj->index;
+  hdl = dwg_find_tablehandle_silent (dwg, "ACAD", "APPID");
+  if (hdl)
+    eedhdl = hdl->handleref.value;
+  else
+    {
+      appid = dwg_add_APPID (dwg, "ACAD");
+      if (!appid)
+        return;
+      eedhdl = dwg_obj_generic_handlevalue (appid);
+    }
+  obj = &dwg->object[oindex]; // obj may have moved
+  if (obj->fixedtype != DWG_TYPE_PROXY_OBJECT || !obj->tio.object)
+    return;
+  oo = obj->tio.object;
+  if (dwg_has_eed_appid (oo, eedhdl))
+    return;
+  idx = oo->num_eed;
+  oo->num_eed += 2;
+  oo->eed = (Dwg_Eed *)realloc (oo->eed, (oo->num_eed + 1) * sizeof (Dwg_Eed));
+  if (!oo->eed)
+    {
+      oo->num_eed = 0;
+      return;
+    }
+  memset (&oo->eed[idx], 0, 3 * sizeof (Dwg_Eed));
+  dwg_add_handle (&oo->eed[idx].handle, 5, eedhdl, NULL);
+  // two TV string items: code, length, codepage, chars
+  oo->eed[idx].size = (1 + 1 + 2 + len) + (1 + 1 + 2 + nlen);
+  oo->eed[idx].data = (Dwg_Eed_Data *)calloc (EED_SZ (8 + len + 1), 1);
+  oo->eed[idx].data->code = 0;
+  oo->eed[idx].data->u.eed_0.length = len;
+  oo->eed[idx].data->u.eed_0.codepage = 30;
+  memcpy (oo->eed[idx].data->u.eed_0.string, tag, len + 1);
+  idx++;
+  oo->eed[idx].size = 0;
+  oo->eed[idx].data = (Dwg_Eed_Data *)calloc (EED_SZ (8 + nlen + 1), 1);
+  oo->eed[idx].data->code = 0;
+  oo->eed[idx].data->u.eed_0.length = nlen;
+  oo->eed[idx].data->u.eed_0.codepage = 30;
+  memcpy (oo->eed[idx].data->u.eed_0.string, dxfname, nlen + 1);
 }
 
 /* R13/R14 have the standard names upper case: BYBLOCK, BYLAYER, CONTINUOUS,
@@ -1424,6 +1605,13 @@ lwpolyline_to_polyline (Dwg_Data *restrict dwg, const BITCODE_BL idx)
   BITCODE_BL num_objects = dwg->num_objects;
   Dwg_Object *tmp;
 
+  /* entmode 1 (paper space) and 2 (model space) have no ownerhandle. A paper
+     space LWPOLYLINE stays in the paper space, whose entities[] then refer to
+     the new POLYLINE, not to a freed handle; entmode 2, and any entity
+     without a valid owner, goes to the model space. */
+  if ((!owner || owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
+      && ent->entmode == 1)
+    owner = dwg_paper_space_object (dwg);
   if (!owner || owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
     owner = dwg_model_space_object (dwg);
   /* dwg_insert_entity() requires the model space. A fuzzed DWG may have none.
@@ -1623,10 +1811,65 @@ Dwg_Entity_TEXT *dwg_add_TEXT (Dwg_Object_BLOCK_HEADER *restrict blkhdr,
                                const BITCODE_3BD *restrict ins_pt,
                                const double height);
 
-/* Add a TEXT for each line of the MTEXT at dwg->object[idx] to its block:
-   the paragraphs without the format codes, not wrapped at the width. The
-   lines are 5/3 of the text height apart. The MTEXT stays, the pre-R13
-   writers skip it. */
+/* The lines of buf without the format codes, at most 250 bytes: AutoCAD
+   rejects a DXF with the value of a TEXT continued in group 3. Wrapped at a
+   space, else before a UTF-8 lead byte. Returns their number, -1 without
+   memory. */
+static int
+mtext_lines (char *restrict buf, char ***restrict linesp)
+{
+  char **lines = NULL, *s, *e, *line;
+  int i, n = 0;
+
+  for (s = buf; s; s = e ? e + 1 : NULL)
+    {
+      e = strchr (s, '\n');
+      if (e)
+        *e = '\0';
+      line = dwg_strip_mtext (s);
+      if (!line)
+        goto fail;
+      while (line)
+        {
+          char **tmp = (char **)realloc (lines, (n + 1) * sizeof (char *));
+          size_t cut = strlen (line);
+          if (!tmp)
+            {
+              free (line);
+              goto fail;
+            }
+          lines = tmp;
+          lines[n++] = line;
+          if (cut <= 250)
+            break;
+          cut = 250;
+          while (cut > 125 && line[cut] != ' ')
+            cut--;
+          if (line[cut] != ' ')
+            {
+              cut = 250;
+              while (cut > 1 && ((unsigned char)line[cut] & 0xC0) == 0x80)
+                cut--;
+            }
+          line = strdup (&line[line[cut] == ' ' ? cut + 1 : cut]);
+          lines[n - 1][cut] = '\0';
+          if (!line)
+            goto fail;
+        }
+    }
+  *linesp = lines;
+  return n;
+fail:
+  for (i = 0; i < n; i++)
+    free (lines[i]);
+  free (lines);
+  *linesp = NULL;
+  return -1;
+}
+
+/* Add a TEXT for each line of the MTEXT at dwg->object[idx] to its block,
+   see mtext_lines, not wrapped at the width. The lines are 5/3 of the text
+   height apart. The MTEXT stays, the pre-R13 writers skip it. */
 static int
 mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
 {
@@ -1647,9 +1890,9 @@ mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
               az = { 0.0, 0.0, 1.0 };
   BITCODE_3BD xdir = mt->x_axis_dir, ydir;
   Dwg_Object_BLOCK_HEADER *hdr;
-  char *u8, *buf, *s, *d, *e;
+  char *u8, *buf, *s, *d, **lines;
   double len, rotation;
-  int i, n = 1, error = 0;
+  int i, n, error = 0;
 
   if (!owner || owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
     owner = ent->entmode == 1 ? dwg_paper_space_object (dwg)
@@ -1676,14 +1919,15 @@ mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
         {
           *d++ = '\n';
           s++;
-          n++;
           continue;
         }
-      else if (*s == '\n')
-        n++;
       *d++ = *s;
     }
   *d = '\0';
+  n = mtext_lines (buf, &lines);
+  free (buf);
+  if (n < 0)
+    return DWG_ERR_OUTOFMEM;
 
   transform_OCS (&ax, ax, mt->extrusion);
   transform_OCS (&ay, ay, mt->extrusion);
@@ -1703,7 +1947,7 @@ mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
   rotation = atan2 (xdir.x * ay.x + xdir.y * ay.y + xdir.z * ay.z,
                     xdir.x * ax.x + xdir.y * ax.y + xdir.z * ax.z);
 
-  for (i = 0, s = buf; s && !error; i++, s = e ? e + 1 : NULL)
+  for (i = 0; i < n && !error; i++)
     {
       /* the baseline of the line above the insertion point */
       const double off = vert == 0 ? -(height + i * dist)
@@ -1716,16 +1960,10 @@ mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
       const BITCODE_3BD pt = { wcs.x * ax.x + wcs.y * ax.y + wcs.z * ax.z,
                                wcs.x * ay.x + wcs.y * ay.y + wcs.z * ay.z,
                                wcs.x * az.x + wcs.y * az.y + wcs.z * az.z };
-      char *line;
+      const char *line = lines[i];
 
-      e = strchr (s, '\n');
-      if (e)
-        *e = '\0';
-      line = dwg_strip_mtext (s);
-      if (!line)
-        error = DWG_ERR_OUTOFMEM;
       /* the add API rejects NaN only after it added the entity */
-      else if (*line && !isnan (pt.x + pt.y + pt.z + height + rotation))
+      if (*line && !isnan (pt.x + pt.y + pt.z + height + rotation))
         {
           /* With the pre-R13 target version the API would set the r11 types,
              as in lwpolyline_to_polyline(). */
@@ -1759,9 +1997,10 @@ mtext_to_texts (Dwg_Data *restrict dwg, const BITCODE_BL idx)
                                | (az.z != 1.0 ? 128 : 0);
             }
         }
-      free (line);
     }
-  free (buf);
+  for (i = 0; i < n; i++)
+    free (lines[i]);
+  free (lines);
   LOG_TRACE ("MTEXT " FORMAT_HV " to %d TEXT lines\n",
              dwg->object[idx].handle.value, n);
   return error;
@@ -1909,6 +2148,30 @@ preR13_extrusion_opts (Dwg_Object *restrict obj)
     }
 }
 
+/* Whether an entity is in the paper space: an ATTRIB, VERTEX or SEQEND
+   through its INSERT or POLYLINE. An r2004+ entity of the paper space owned
+   by its block has entmode 0. */
+static bool
+preR13_in_pspace (const Dwg_Object *restrict obj)
+{
+  Dwg_Data *dwg = obj->parent;
+  const Dwg_Object *ps = dwg_paper_space_object (dwg);
+  int depth = 0;
+  while (obj && obj->supertype == DWG_SUPERTYPE_ENTITY && obj->tio.entity
+         && depth++ < 3)
+    {
+      const Dwg_Object_Entity *e = obj->tio.entity;
+      if (e->entmode == 1)
+        return true;
+      if (e->entmode == 2 || !e->ownerhandle || !e->ownerhandle->absolute_ref)
+        return false;
+      if (ps && e->ownerhandle->absolute_ref == ps->handle.value)
+        return true;
+      obj = dwg_ref_object (dwg, e->ownerhandle);
+    }
+  return false;
+}
+
 /* The common fields of a pre-R13 entity, which a r13+ entity has elsewhere:
    the elevation, thickness, linetype and the paperspace flag. */
 static void
@@ -1916,7 +2179,6 @@ preR13_common_from_later (Dwg_Object *restrict obj)
 {
   Dwg_Object_Entity *_ent = obj->tio.entity;
   const Dwg_Data *dwg = obj->parent;
-  const Dwg_Object_Ref *pspace = dwg->header_vars.BLOCK_RECORD_PSPACE;
   double thickness = 0.0;
   // the elevation written by the entity itself as 30, or else as common 38
   double z = 0.0;
@@ -1995,9 +2257,7 @@ preR13_common_from_later (Dwg_Object *restrict obj)
     _ent->ltype = dwg->header_vars.LTYPE_CONTINUOUS;
   if (_ent->ltype_flags && _ent->ltype && _ent->ltype->absolute_ref)
     _ent->flag_r11 |= FLAG_R11_HAS_LTYPE;
-  if (_ent->entmode == 1
-      || (pspace && pspace->absolute_ref && _ent->ownerhandle
-          && _ent->ownerhandle->absolute_ref == pspace->absolute_ref))
+  if (preR13_in_pspace (obj))
     _ent->flag_r11 |= FLAG_R11_HAS_PSPACE;
 }
 
