@@ -273,7 +273,7 @@ upc_ref (Dwg_Data *restrict dwg, const BITCODE_H ref)
 }
 
 static void
-upconvert_header_vars (Dwg_Data *restrict dwg)
+upconvert_header_vars_r2007 (Dwg_Data *restrict dwg)
 {
   Dwg_Header_Variables *hv = &dwg->header_vars;
   Dwg_Object *obj = hv->DIMSTYLE ? dwg_ref_object (dwg, hv->DIMSTYLE) : NULL;
@@ -651,7 +651,7 @@ dwg_upconvert (Dwg_Data *restrict dwg)
     }
   // after the DIMSTYLEs, for the current one
   if (version < R_2007)
-    upconvert_header_vars (dwg);
+    upconvert_header_vars_r2007 (dwg);
 }
 
 /* Writing: the round-trip data of the fields an older release has not. */
