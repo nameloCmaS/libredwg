@@ -138,6 +138,10 @@ testobjects = \
 	assocoffsetsurfaceactionbody \
 	assocpatchsurfaceactionbody \
 	assocplanesurfaceactionbody \
+	assocbooloperactionbody \
+	assocpositionentityactionbody \
+	assoccloneandpositionentityactionbody \
+	associmpliedsurfaceorsolidactionbody \
 	assocrevolvedsurfaceactionbody \
 	assoctrimsurfaceactionbody \
 	attdef \
@@ -212,6 +216,11 @@ testobjects = \
 	acidobjecttonotify \
 	acidstream \
 	acidversion \
+	acidviewarc \
+	acidviewcircle \
+	acidviewellipse \
+	acidviewline \
+	acidviewspline \
 	large_radial_dimension \
 	layer \
 	layer_control \
@@ -241,6 +250,7 @@ testobjects = \
 	oleframe \
 	placeholder \
 	planesurface \
+	surface \
 	plotsettings \
 	point \
 	polyline_2d \
@@ -324,6 +334,13 @@ testobjects = \
 	assocasmbodyactionparam \
 	assoccompoundactionparam \
 	assocfaceactionparam \
+	assoctrimmingbodyactionparam \
+	assoctrimmingpathactionparam \
+	assoccoordsystemactionparam \
+	associnventorperssubentidmanager \
+	geomapdef \
+	idwstream \
+	idwversion \
 	assocobjectactionparam \
 	assocpathactionparam \
 	assocpointrefactionparam \
@@ -349,6 +366,43 @@ testobjects = \
 
 # The unstable classes of the plugins
 testobjects += \
+	viewrepblockreference \
+	acsh_subent_color_class \
+	assocviewborderactionparam \
+	assocviewlabelactionparam \
+	assocviewrepactionparam \
+	assocviewrephatchactionparam \
+	assocviewrephatchmanager \
+	assocviewstyleactionparam \
+	assocviewsymbolactionparam \
+	drawingview \
+	fusionbulletin \
+	lscompoundcomponent \
+	lsdefinition \
+	lsinternalcomponent \
+	lspointcomponent \
+	lsstrokepatterncomponent \
+	lssymbolcomponent \
+	notetemplatedata \
+	redirectionsstream \
+	referencedata \
+	symodelspaceviewselset \
+	synergybulletin \
+	synergymappings \
+	viewrepcutdefinition \
+	viewrepdetaildefinition \
+	viewrepfusionsource \
+	viewrepimage \
+	viewrepinventorsource \
+	viewrepmodelplanedef \
+	viewrepmodelspacesource \
+	viewreporientation \
+	viewreporientationdef \
+	viewrepprojectiondef \
+	viewrepsectiondefinition \
+	viewrepsource \
+	viewrepsourcemgr \
+	viewrepstandard \
 	ac_am_2d_xref_mgr \
 	ac_am_comp_view_def \
 	ac_am_comp_view_inst \
@@ -1064,6 +1118,7 @@ testdebug = \
 	acsh_extrusion_class \
 	acsh_loft_class \
 	acsh_revolve_class \
+	acsh_subent_material_class \
 	acsh_sweep_class \
 	angdimobjectcontextdata \
 	annotscaleobjectcontextdata \
@@ -1083,6 +1138,20 @@ testdebug = \
 	contextdatamanager \
 	csacdocumentoptions \
 	curvepath \
+	centerlineactionbody \
+	centermarkactionbody \
+	centermarkpatternactionbody \
+	edgeextensionactionbody \
+	smartcenteractionbody \
+	smartcenteractionbodybase \
+	assocviewrepactionbody \
+	assocballoonactionbody \
+	assocfdmleaderactionbody \
+	assocbendidactionbody \
+	assocbendnodeactionbody \
+	assocreftableactionbody \
+	assocbendtableactionbody \
+	assocpartslistactionbody \
 	datatable \
 	dmdimobjectcontextdata \
 	dimassoc \
@@ -1111,6 +1180,12 @@ testdebug = \
 	table \
 	tablecontent \
 	tvdeviceproperties \
+	viewrep \
+	sectionline \
+	detailboundary \
+	assocviewrepprovisionalperssubentidmanager \
+	assocprojectedentityperssubentidholder \
+	assocexternalperssubentidholder \
 	breakdata \
 	breakpointref \
 	flipgripentity \

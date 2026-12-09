@@ -71,6 +71,10 @@ dwg_add_VX (Dwg_Data *restrict dwg,
             const char *restrict name /* maybe NULL */);
 Dwg_Object_BLOCK_HEADER *dwg_add_BLOCK_HEADER (Dwg_Data *restrict dwg,
                                                const char *restrict name);
+EXPORT int dwg_complete_Document (Dwg_Data *restrict dwg,
+                                  const int header_vars);
+Dwg_Object_LAYER *dwg_add_LAYER (Dwg_Data *restrict dwg,
+                                 const char *restrict name);
 // from dwg.c
 BITCODE_RLL
 dwg_new_handseed (Dwg_Data *restrict dwg);
@@ -562,7 +566,8 @@ dxf_skip_ws (Bit_Chain *dat)
         return (rettype)ret;                                                  \
       }                                                                       \
     errno = 0;                                                                \
-    num = strtol ((char *)&dat->chain[dat->byte], &endptr, 10);               \
+    /* not strtol: a 160 group needs 64 bits also with a 32bit long */        \
+    num = strtoll ((char *)&dat->chain[dat->byte], &endptr, 10);              \
     if (endptr)                                                               \
       {                                                                       \
         if (endptr == (char *)&dat->chain[dat->byte])                         \
@@ -1004,6 +1009,9 @@ dxf_return_pair (Dxf_Pair *pair)
   return pair;
 }
 
+// The index of the POLYLINE_2D of the VERTEX being read, or 0.
+static BITCODE_BL dxf_polyline_2d = 0;
+
 static Dxf_Pair *ATTRIBUTE_MALLOC
 dxf_read_pair_1 (Bit_Chain *dat)
 {
@@ -1332,6 +1340,20 @@ free_array_hdls (array_hdls *hdls)
       free (hdls->items[i].name);
     }
   free (hdls);
+}
+
+/* Forgets the postponed names of a dropped object, the last one: its index
+   is free again, for the next object or none. */
+static void
+dxf_drop_object_names (const BITCODE_RL objid)
+{
+  while (obj_hdls && obj_hdls->nitems
+         && obj_hdls->items[obj_hdls->nitems - 1].code == (int)objid)
+    {
+      obj_hdls->nitems--;
+      free (obj_hdls->items[obj_hdls->nitems].field);
+      free (obj_hdls->items[obj_hdls->nitems].name);
+    }
 }
 
 #  define DXF_CHECK_ENDSEC                                                    \
@@ -1692,6 +1714,21 @@ dxf_read_CMC (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
 
 static void dxf_set_DWGCODEPAGE (Bit_Chain *dat, Dwg_Data *dwg);
 
+/* A julian date as days and milliseconds. A number which is no date has
+   none: it does not fit. */
+static void
+dxf_set_TIMEBLL (BITCODE_TIMEBLL *restrict date, const double value)
+{
+  date->value = value;
+  date->days = 0;
+  date->ms = 0;
+  if (value >= 0.0 && value < 4294967296.0)
+    {
+      date->days = (BITCODE_BL)trunc (value);
+      date->ms = (BITCODE_BL)(86400000.0 * (value - date->days));
+    }
+}
+
 static int
 dxf_header_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
 {
@@ -1890,9 +1927,7 @@ dxf_header_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           else if (pair->type == DWG_VT_REAL && strEQc (f->type, "TIMEBLL"))
             {
               static BITCODE_TIMEBLL date = { 0, 0, 0 };
-              date.value = pair->value.d;
-              date.days = (BITCODE_BL)trunc (pair->value.d);
-              date.ms = (BITCODE_BL)(86400000.0 * (date.value - date.days));
+              dxf_set_TIMEBLL (&date, pair->value.d);
               LOG_TRACE ("HEADER.%s %.09f (" FORMAT_BL ", " FORMAT_BL
                          ") [TIMEBLL %d]\n",
                          &field[1], date.value, date.days, date.ms,
@@ -2010,62 +2045,213 @@ dxf_header_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   return 0;
 }
 
-/* The handle of the BLOCK_RECORD *Model_Space of an ASCII DXF, a quick scan
-   without reading the file. 0 if not found. The generated *Model_Space
-   starts with this handle, and not with 0x1F which another table record,
-   such as the LAYER table, may have in the DXF. */
-static BITCODE_RLL
-dxf_scan_modelspace_handle (const Bit_Chain *restrict dat)
+/* The handles of the objects in the DXF, from a quick scan before it is
+   read.  The importer adds some objects by itself: the *Model_Space
+   BLOCK_HEADER, the BLOCK_CONTROL of a r12 DXF, the controls of tables
+   without a handle, ...  These must not get the handle of a DXF object, also
+   not of one which is read later.  GH #1641 */
+static struct _dxf_handles
 {
-  const unsigned char *p = dat->chain;
-  const unsigned char *chain_end = dat->chain + dat->size;
-  BITCODE_RLL hdl = 0;
-  int is_block_record = 0;
-  int is_ms = 0;
+  BITCODE_RLL mspace; // of the BLOCK_RECORD *Model_Space, or 0
+  BITCODE_RLL max;    // the highest one
+  uint64_t low;       // bitset of the ones below 64
+} dxf_hdls;
 
-  if (!p || dat->size < 32 || !memcmp (p, "AutoCAD Binary DXF", 18))
-    return 0;
-  while (p < chain_end)
+/* The group at p of an ASCII or binary DXF: its code, and its value if it is
+   a string or handle, unconverted.  Returns the position of the next group,
+   or NULL at the end. */
+static const unsigned char *
+dxf_scan_pair (const Bit_Chain *restrict dat, const unsigned char *p,
+               int *restrict codep, const char **restrict valuep,
+               size_t *restrict lenp)
+{
+  const unsigned char *const chain_end = dat->chain + dat->size;
+  const unsigned char *eol;
+  size_t size;
+  int code = 0;
+
+  *lenp = 0;
+  *valuep = (const char *)p;
+  if (!(dat->opts & DWG_OPTS_DXFB))
     {
-      char code[8];
-      char value[80];
-      size_t n = 0, m = 0;
-      // the group code line
-      while (p < chain_end && (*p == ' ' || *p == '\t'))
+      // the group code line, after blank lines as with strtol
+      while (p < chain_end
+             && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n'))
         p++;
-      while (p < chain_end && *p != '\n' && *p != '\r'
-             && n < sizeof (code) - 1)
-        code[n++] = (char)*p++;
-      code[n] = '\0';
-      while (p < chain_end && *p != '\n')
-        p++;
-      p++; // the \n
+      if (p >= chain_end)
+        return NULL;
+      if (*p < '0' || *p > '9')
+        code = -1;
+      while (p < chain_end && *p >= '0' && *p <= '9' && code < 10000)
+        code = (code * 10) + (*p++ - '0');
+      eol = (const unsigned char *)memchr (p, '\n', chain_end - p);
+      if (!eol)
+        return NULL;
+      p = eol + 1;
       // the value line
-      while (p < chain_end && *p != '\n' && *p != '\r'
-             && m < sizeof (value) - 1)
-        value[m++] = (char)*p++;
-      value[m] = '\0';
-      while (p < chain_end && *p != '\n')
-        p++;
-      p++;
-      if (!strcmp (code, "0"))
-        {
-          if (is_block_record && is_ms && hdl)
-            return hdl;
-          // a new record
-          is_block_record = !strcmp (value, "BLOCK_RECORD");
-          is_ms = 0;
-          hdl = 0;
-        }
-      else if (is_block_record && !strcmp (code, "5") && !hdl)
-        hdl = strtoull (value, NULL, 16);
-      else if (is_block_record && !strcmp (code, "2")
-               && !strcasecmp (value, "*Model_Space"))
-        is_ms = 1;
-      else if (!strcmp (code, "2") && !strcmp (value, "ENTITIES"))
-        break;
+      eol = (const unsigned char *)memchr (p, '\n', chain_end - p);
+      size = eol ? (size_t)(eol - p) : (size_t)(chain_end - p);
+      *codep = code;
+      *valuep = (const char *)p;
+      *lenp = size && p[size - 1] == '\r' ? size - 1 : size;
+      return eol ? eol + 1 : chain_end;
     }
-  return 0;
+  // binary, as in dxf_read_pair_1. Before r14 with 1-byte group codes
+  if (p >= chain_end)
+    return NULL;
+  if (dat->version < R_14 && *p != 0xff)
+    code = *p++;
+  else
+    {
+      if (dat->version < R_14)
+        p++; // the 0xff
+      if (chain_end - p < 2)
+        return NULL;
+      code = (short)(p[0] | (p[1] << 8));
+      p += 2;
+    }
+  *codep = code;
+  switch (dwg_resbuf_value_type ((short)code))
+    {
+    case DWG_VT_STRING:
+    case DWG_VT_HANDLE:
+    case DWG_VT_OBJECTID:
+      eol = (const unsigned char *)memchr (p, '\0', chain_end - p);
+      if (!eol)
+        return NULL;
+      *valuep = (const char *)p;
+      *lenp = (size_t)(eol - p);
+      return eol + 1;
+    case DWG_VT_BOOL:
+      size = 1;
+      break;
+    case DWG_VT_INT8:
+    case DWG_VT_INT16:
+      size = 2;
+      break;
+    case DWG_VT_INT32:
+      size = 4;
+      break;
+    case DWG_VT_INT64:
+    case DWG_VT_REAL:
+    case DWG_VT_POINT3D:
+      size = 8;
+      break;
+    case DWG_VT_BINARY:
+      if (p >= chain_end)
+        return NULL;
+      size = 1 + (size_t)*p;
+      break;
+    case DWG_VT_INVALID:
+    default:
+      return NULL;
+    }
+  if ((size_t)(chain_end - p) < size)
+    return NULL;
+  return p + size;
+}
+
+/* Sets dxf_hdls: which handles the objects of the DXF have, and with it the
+   one of the BLOCK_RECORD *Model_Space.  The generated *Model_Space starts
+   with this handle, and not with 0x1F which another table record, such as
+   the LAYER table, may have in the DXF.  A BLOCK_RECORD with 1F is taken as
+   the *Model_Space when none has this name: it may be named *U, with the
+   name in its xdata. */
+static void
+dxf_scan_handles (const Bit_Chain *restrict dat)
+{
+  const unsigned char *p;
+  const char *value;
+  size_t len;
+  int code;
+  BITCODE_RLL rec_hdl = 0;
+  int is_block_record = 0;
+  int is_dimstyle = 0;
+  int is_ms = 0;
+  int is_var = 0;
+  int is_1f_block_record = 0;
+
+  memset (&dxf_hdls, 0, sizeof (dxf_hdls));
+  if (!dat->chain || dat->size < 32 || dat->byte >= dat->size)
+    return;
+  if (!(dat->opts & DWG_OPTS_DXFB)
+      && !memcmp (dat->chain, "AutoCAD Binary DXF", 18))
+    return;
+  p = &dat->chain[dat->byte];
+  while ((p = dxf_scan_pair (dat, p, &code, &value, &len)))
+    {
+      if (code == 0)
+        {
+          if (is_block_record && is_ms && rec_hdl && !dxf_hdls.mspace)
+            dxf_hdls.mspace = rec_hdl;
+          // a new record
+          is_block_record = len == 12 && !memcmp (value, "BLOCK_RECORD", 12);
+          is_dimstyle = len == 8 && !memcmp (value, "DIMSTYLE", 8);
+          is_ms = 0;
+          is_var = 0;
+          rec_hdl = 0;
+        }
+      else if (code == 9) // a HEADER variable: 5 is the $HANDSEED
+        is_var = 1;
+      else if (code == (is_dimstyle ? 105 : 5) && !is_var)
+        {
+          BITCODE_RLL hdl = 0;
+          size_t i = 0;
+          // as hex, as read with sscanf "%X"
+          while (i < len && (value[i] == ' ' || value[i] == '\t'))
+            i++;
+          for (; i < len && hdl <= UINT32_MAX; i++)
+            {
+              const char c = value[i];
+              if (c >= '0' && c <= '9')
+                hdl = (hdl << 4) | (BITCODE_RLL)(c - '0');
+              else if (c >= 'A' && c <= 'F')
+                hdl = (hdl << 4) | (BITCODE_RLL)(c - 'A' + 10);
+              else if (c >= 'a' && c <= 'f')
+                hdl = (hdl << 4) | (BITCODE_RLL)(c - 'a' + 10);
+              else
+                break;
+            }
+          // a pair holds no wider handle
+          if (!hdl || hdl > UINT32_MAX)
+            continue;
+          if (hdl > dxf_hdls.max)
+            dxf_hdls.max = hdl;
+          if (hdl < 64)
+            dxf_hdls.low |= UINT64_C (1) << hdl;
+          if (is_block_record && !rec_hdl)
+            {
+              rec_hdl = hdl;
+              if (hdl == 0x1F)
+                is_1f_block_record = 1;
+            }
+        }
+      else if (code == 2 && is_block_record && len == 12
+               && !strncasecmp (value, "*Model_Space", 12))
+        is_ms = 1;
+    }
+  if (!dxf_hdls.mspace && is_1f_block_record)
+    dxf_hdls.mspace = 0x1F;
+  LOG_TRACE ("DXF handles: max " FORMAT_HV ", *Model_Space " FORMAT_HV "\n",
+             dxf_hdls.max, dxf_hdls.mspace);
+}
+
+/* The next free handle for an object which the importer adds by itself:
+   above the handles of all DXF objects, also of the ones not yet read. */
+static BITCODE_RLL
+dxf_next_handle (const Dwg_Data *restrict dwg)
+{
+  const BITCODE_RLL next = dwg_next_handle (dwg);
+  return next > dxf_hdls.max ? next : dxf_hdls.max + 1;
+}
+
+/* The usual handle for such an object, if no DXF object has it. */
+static BITCODE_RLL
+dxf_free_handle (const Dwg_Data *restrict dwg, const unsigned usual)
+{
+  if (usual < 64 && !(dxf_hdls.low & (UINT64_C (1) << usual)))
+    return usual;
+  return dxf_next_handle (dwg);
 }
 
 static void
@@ -2140,7 +2326,19 @@ dxf_fixup_header (Bit_Chain *dat, Dwg_Data *dwg)
     dat->version = dwg->header.version;
   _verp = dwg_version_struct (dwg->header.version);
   if (vars->HANDSEED)
-    vars->HANDSEED->handleref.code = 0;
+    {
+      // not a handle of the DXF: the objects added here take the next ones
+      if (dxf_hdls.max && vars->HANDSEED->absolute_ref <= dxf_hdls.max)
+        {
+          LOG_WARN ("Invalid HEADER.HANDSEED " FORMAT_HV
+                    " <= max handle " FORMAT_HV,
+                    vars->HANDSEED->absolute_ref, dxf_hdls.max);
+          // a new ref: the DXF object with this handle shares the old one
+          vars->HANDSEED = NULL;
+          vars->HANDSEED = dwg_add_handleref (dwg, 0, dxf_hdls.max + 1, NULL);
+        }
+      vars->HANDSEED->handleref.code = 0;
+    }
   if (vars->DWGCODEPAGE)
     dxf_set_DWGCODEPAGE (dat, dwg);
   else
@@ -2190,6 +2388,77 @@ dxf_fixup_header (Bit_Chain *dat, Dwg_Data *dwg)
                  : "{DE6A95C3-2D01-4A77-AC28-3C42FCFFF657}"); // R_2000
 }
 
+/* Before the first section after HEADER, or without any HEADER.
+   A DXF without HEADER has no $ACADVER and $HANDSEED. It is an r11/r12 DXF,
+   unless it comes with a BLOCK_RECORD table (r13 and later).
+   Without $HANDSEED the handles of generated objects, such as a
+   BLOCK_HEADER for a BLOCK without BLOCK_RECORD, started at the highest
+   handle read so far, the handle of an entity following later in the DXF. */
+static void
+dxf_prepare_sections (Bit_Chain *dat, Dwg_Data *dwg, const int seen_header,
+                      const int has_block_record)
+{
+  Dwg_Header_Variables *vars = &dwg->header_vars;
+
+  if (!seen_header)
+    {
+      dat->from_version = dwg->header.from_version
+          = has_block_record ? R_2000 : R_11;
+      LOG_TRACE ("No HEADER: from_version = %s\n",
+                 dwg_version_codes (dwg->header.from_version));
+      dxf_fixup_header (dat, dwg);
+    }
+  if (!vars->HANDSEED)
+    {
+      const BITCODE_RLL max_hdl = dxf_hdls.max;
+      if (max_hdl)
+        {
+          vars->HANDSEED = dwg_add_handleref (dwg, 0, max_hdl + 1, NULL);
+          LOG_TRACE ("HEADER.HANDSEED = " FORMAT_REF " (max handle)\n",
+                     ARGS_REF (vars->HANDSEED));
+        }
+    }
+  // R11/R12 DXF has no BLOCK_RECORD table. Create BLOCK_CONTROL
+  // before the sections are read, since it is the expected ownerhandle of
+  // the model-space BLOCK_HEADER added at startup. Also without a TABLES
+  // section.
+  if (dwg->header.from_version <= R_12
+      && !dwg->header_vars.BLOCK_CONTROL_OBJECT)
+    {
+      Dwg_Object *obj;
+      Dwg_Object_LTYPE_CONTROL *_obj = NULL;
+      char *dxfname = strdup ((char *)"BLOCK_CONTROL");
+      Dwg_Object_BLOCK_CONTROL *_bctrl;
+      Dwg_Object *mspace;
+      BITCODE_H ref;
+      // 1, if no table record or entity of the DXF has it
+      const BITCODE_RLL ctrl_hdl = dxf_free_handle (dwg, 1);
+      NEW_OBJECT (dwg, obj);
+      ADD_OBJECT1 (BLOCK_CONTROL, LTYPE_CONTROL);
+      obj->tio.object->is_xdic_missing = 1;
+      dwg_add_handle (&obj->handle, 0, ctrl_hdl, obj);
+      LOG_TRACE ("BLOCK_CONTROL.handle = (0.%d." FORMAT_HV ")\n",
+                 obj->handle.size, obj->handle.value);
+      dwg->header_vars.BLOCK_CONTROL_OBJECT
+          = dwg_add_handleref (dwg, 3, ctrl_hdl, obj);
+      LOG_TRACE ("HEADER.BLOCK_CONTROL_OBJECT = " FORMAT_REF "\n",
+                 ARGS_REF (dwg->header_vars.BLOCK_CONTROL_OBJECT));
+      // Register the initial *Model_Space BLOCK_HEADER (object[0])
+      // as model_space (not in entries[] — only user blocks go
+      // there)
+      _bctrl = obj->tio.object->tio.BLOCK_CONTROL;
+      mspace = &dwg->object[0];
+      _bctrl->model_space
+          = dwg_add_handleref (dwg, 3, mspace->handle.value, obj);
+      dwg->header_vars.BLOCK_RECORD_MSPACE = _bctrl->model_space;
+      LOG_TRACE ("BLOCK_CONTROL.model_space = " FORMAT_REF "\n",
+                 ARGS_REF (_bctrl->model_space));
+      // Fix up ownerhandle of initial BLOCK_HEADER → BLOCK_CONTROL
+      mspace->tio.object->ownerhandle
+          = dwg_add_handleref (dwg, 4, ctrl_hdl, NULL);
+    }
+}
+
 static int
 dxf_classes_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
 {
@@ -2202,11 +2471,9 @@ dxf_classes_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
     { // read next class
       // add class (see decode)
       i = dwg->num_classes;
-      if (i == 0)
-        dwg->dwg_class = (Dwg_Class *)malloc (sizeof (Dwg_Class));
-      else
-        dwg->dwg_class = (Dwg_Class *)realloc (dwg->dwg_class,
-                                               (i + 1) * sizeof (Dwg_Class));
+      // also with a repeated CLASSES section without a class so far
+      dwg->dwg_class = (Dwg_Class *)realloc (dwg->dwg_class,
+                                             (i + 1) * sizeof (Dwg_Class));
       if (!dwg->dwg_class)
         {
           LOG_ERROR ("Out of memory");
@@ -2312,7 +2579,15 @@ dxf_classes_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             {
               pair = dxf_read_pair (dat);
               if (!pair)
-                return 1;
+                {
+                  // not counted
+                  free (klass->dxfname);
+                  free (klass->dxfname_u);
+                  free (klass->cppname);
+                  free (klass->appname);
+                  memset (klass, 0, sizeof (Dwg_Class));
+                  return 1;
+                }
             }
         }
       if (klass->dxfname && klass->cppname && klass->appname
@@ -2323,6 +2598,12 @@ dxf_classes_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
         }
       else
         {
+          // incomplete, not counted
+          free (klass->dxfname);
+          free (klass->dxfname_u);
+          free (klass->cppname);
+          free (klass->appname);
+          memset (klass, 0, sizeof (Dwg_Class));
           DXF_RETURN_ENDSEC (0);
           goto restart; // without alloc
         }
@@ -3442,7 +3723,16 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 
       if (pair == NULL || pair->code == 0)
         return pair;
-      else if (vector == 96 && pair->code == 91)
+      // a count: each item needs a pair
+      if (((vector != 96 && pair->code >= 92 && pair->code <= 95)
+           || (vector == 95 && pair->code == 90))
+          && pair->value.u > dat->size - dat->byte)
+        {
+          LOG_ERROR ("Invalid MESH count %u [BL %d]", pair->value.u,
+                     pair->code);
+          pair->value.u = 0;
+        }
+      if (vector == 96 && pair->code == 91)
         {
           k++;
           p = -1;
@@ -3653,6 +3943,14 @@ add_MESH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
               // after the creases: the subent overrides
               vector = 96;
               k = -1;
+              if (o->subent_overrides) // repeated after a second 95
+                {
+                  BITCODE_BL n;
+                  for (n = 0; n < o->num_subent_overrides; n++)
+                    free (o->subent_overrides[n].props);
+                  free (o->subent_overrides);
+                  o->subent_overrides = NULL;
+                }
               o->num_subent_overrides = pair->value.u;
               LOG_TRACE ("MESH.num_subent_overrides = %u [BL %d]\n",
                          pair->value.u, pair->code);
@@ -3755,8 +4053,7 @@ add_HATCH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   int hdl_idx = -1;
   bool next_330_boundary_handles = false;
 
-  // a repeated count would overwrite its array. And the counts are limited
-  // by the spec, which does not free larger arrays.
+  // a repeated count would overwrite its array.
 #  define HATCH_ONCE(ptr)                                                     \
     if (ptr)                                                                  \
       {                                                                       \
@@ -3764,7 +4061,11 @@ add_HATCH (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
         dxf_free_pair (pair);                                                 \
         return NULL;                                                          \
       }
-  if ((pair->code == 91 || pair->code == 93) && pair->value.u > 10000)
+  // the number of paths is only limited by the input, each path needs a
+  // pair at least.
+  if (pair->code == 91
+          ? (dat->byte >= dat->size || pair->value.u > dat->size - dat->byte)
+          : (pair->code == 93 && pair->value.u > 10000))
     {
       LOG_ERROR ("Invalid HATCH %d count %u", pair->code, pair->value.u);
       dxf_free_pair (pair);
@@ -5742,7 +6043,10 @@ add_MULTILEADER (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 }
 
 // returns with pair if not found, or NULL on error.
-// only for geomesh_pts (num 93, 13, 14) and geomesh_faces (num 96, 97-99)
+// For geomesh_pts (num 93, 13, 14) and geomesh_faces (num 96, 97-99), and
+// for the layout of class version 1 (DXF until r2007): some fields have
+// other codes, the mesh points are at 12 and 13, and the civil data follow
+// the faces, from a marker at 3 to one at 4, with another 93 and 14.
 static Dxf_Pair *
 add_GEODATA (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
              Dxf_Pair *restrict pair)
@@ -5750,12 +6054,123 @@ add_GEODATA (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   Dwg_Data *dwg = obj->parent;
   Dwg_Object_GEODATA *o = obj->tio.object->tio.GEODATA;
   int i = -1;
+  int src = 13;       // the code of the source points
+  bool civil = false; // in the civil data
+
+// a field which only this layout has at this code, else search the field
+#  define GEODATA_FIELD(cond, field, val, fmt)                                \
+    if (!(cond))                                                              \
+      return pair;                                                            \
+    o->field = pair->value.val;                                               \
+    LOG_TRACE ("%s." #field " = " fmt " [%d]\n", obj->name, pair->value.val,  \
+               pair->code);                                                   \
+    break
+#  define CHK_geomesh_pts                                                     \
+    if (i < 0 || i >= (int)o->num_geomesh_pts || !o->geomesh_pts)             \
+      return NULL;                                                            \
+    assert (i >= 0 && i < (int)o->num_geomesh_pts)
 
   while (pair != NULL)
     {
+      const bool v1 = o->class_version == 1;
       switch (pair->code)
         {
+        case 42:
+          // Only class version 1 has it. Older versions wrote this layout
+          // with the class version of the source, and the mesh points at
+          // 13 and 14.
+          if (!v1)
+            {
+              o->class_version = 1;
+              o->ref_pt.x = o->unit_scale_horiz;
+              o->ref_pt.y = o->unit_scale_vert;
+            }
+          GEODATA_FIELD (1, ref_pt.z, d, "%f");
+        case 40:
+          GEODATA_FIELD (v1, ref_pt.x, d, "%f");
+        case 41:
+          GEODATA_FIELD (v1, ref_pt.y, d, "%f");
+        // the obs_pt, else the ref_pt. Not y and z of a ref_pt at 11, 12, 13
+        case 11:
+          if (v1)
+            {
+              GEODATA_FIELD (1, obs_pt.x, d, "%f");
+            }
+          GEODATA_FIELD (1, ref_pt.x, d, "%f");
+        case 21:
+          if (v1)
+            {
+              GEODATA_FIELD (1, obs_pt.y, d, "%f");
+            }
+          GEODATA_FIELD (1, ref_pt.y, d, "%f");
+        case 31:
+          if (v1)
+            {
+              GEODATA_FIELD (1, obs_pt.z, d, "%f");
+            }
+          GEODATA_FIELD (1, ref_pt.z, d, "%f");
+        case 43:
+          GEODATA_FIELD (1, scale_vec.x, d, "%f");
+        case 44:
+          GEODATA_FIELD (1, scale_vec.y, d, "%f");
+        case 45:
+          GEODATA_FIELD (1, scale_vec.z, d, "%f");
+        case 46:
+          GEODATA_FIELD (1, unit_scale_horiz, d, "%f");
+        case 52:
+          o->north_dir_angle_rad = deg2rad (pair->value.d);
+          LOG_TRACE ("%s.north_dir_angle_rad = %f [BD 52]\n", obj->name,
+                     o->north_dir_angle_rad);
+          break;
+        case 3:
+          if (!pair->value.s.ptr
+              || strNE (pair->value.s.ptr, "CIVIL3D_DATA_BEGIN"))
+            return pair;
+          civil = true;
+          o->has_civil_data = 1;
+          break;
+        case 4:
+          if (!civil)
+            return pair;
+          civil = false;
+          break;
+        case 292:
+          GEODATA_FIELD (civil, obsolete_false, i, "%d");
+        case 15:
+          GEODATA_FIELD (civil, ref_pt2d.x, d, "%f");
+        case 25:
+          GEODATA_FIELD (civil, ref_pt2d.y, d, "%f");
+        case 94:
+          GEODATA_FIELD (civil, unknown2, u, "%u");
+        case 293:
+          GEODATA_FIELD (civil, unknown_b, i, "%d");
+        case 16:
+          GEODATA_FIELD (civil, zero1.x, d, "%f");
+        case 26:
+          GEODATA_FIELD (civil, zero1.y, d, "%f");
+        case 17:
+          GEODATA_FIELD (civil, zero2.x, d, "%f");
+        case 27:
+          GEODATA_FIELD (civil, zero2.y, d, "%f");
+        case 54: // in degrees
+          GEODATA_FIELD (civil, north_dir_angle_deg, d, "%f");
+        case 140:
+          GEODATA_FIELD (civil, north_dir_angle_rad, d, "%f");
+        case 95:
+          GEODATA_FIELD (civil, scale_est, u, "%u");
+        case 141:
+          GEODATA_FIELD (civil, user_scale_factor, d, "%f");
+        case 294:
+          GEODATA_FIELD (civil, do_sea_level_corr, i, "%d");
+        case 142:
+          GEODATA_FIELD (civil, sea_level_elev, d, "%f");
+        case 143:
+          GEODATA_FIELD (civil, coord_proj_radius, d, "%f");
         case 93:
+          if (civil)
+            {
+              GEODATA_FIELD (1, unknown1, u, "%u");
+            }
           i = -1;
           free_GEODATA_geomesh_pts (o);
           o->num_geomesh_pts = pair->value.u;
@@ -5777,32 +6192,69 @@ add_GEODATA (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           LOG_TRACE ("%s.num_geomesh_faces = %u [BL %d]\n", obj->name,
                      pair->value.u, pair->code);
           break;
-        case 13:
+        case 12:
+          if (!v1)
+            {
+              GEODATA_FIELD (1, north_dir.x, d, "%f");
+            }
+          src = 12;
           i++;
-#  define CHK_geomesh_pts                                                     \
-    if (i < 0 || i >= (int)o->num_geomesh_pts || !o->geomesh_pts)             \
-      return NULL;                                                            \
-    assert (i >= 0 && i < (int)o->num_geomesh_pts)
-
+          CHK_geomesh_pts;
+          o->geomesh_pts[i].source_pt.x = pair->value.d;
+          break;
+        case 22:
+          if (!v1)
+            {
+              GEODATA_FIELD (1, north_dir.y, d, "%f");
+            }
+          CHK_geomesh_pts;
+          o->geomesh_pts[i].source_pt.y = pair->value.d;
+          LOG_TRACE ("%s.geomesh_pts[%d] = (%f, %f) [2RD %d]\n", obj->name, i,
+                     o->geomesh_pts[i].source_pt.x, pair->value.d, 12);
+          break;
+        case 13:
+          if (src == 12)
+            {
+              CHK_geomesh_pts;
+              o->geomesh_pts[i].dest_pt.x = pair->value.d;
+              break;
+            }
+          i++;
           CHK_geomesh_pts;
           o->geomesh_pts[i].source_pt.x = pair->value.d;
           break;
         case 23:
           CHK_geomesh_pts;
+          if (src == 12)
+            {
+              o->geomesh_pts[i].dest_pt.y = pair->value.d;
+              LOG_TRACE ("%s.geomesh_pts[%d].dest_pt = (%f, %f) [2RD %d]\n",
+                         obj->name, i, o->geomesh_pts[i].dest_pt.x,
+                         pair->value.d, 13);
+              break;
+            }
           o->geomesh_pts[i].source_pt.y = pair->value.d;
           LOG_TRACE ("%s.geomesh_pts[%d] = (%f, %f) [2RD %d]\n", obj->name, i,
                      o->geomesh_pts[i].source_pt.x, pair->value.d, 13);
           break;
         case 14:
+          if (civil) // (y, x) of the ref_pt. also as 15
+            {
+              GEODATA_FIELD (1, ref_pt2d.x, d, "%f");
+            }
           CHK_geomesh_pts;
           o->geomesh_pts[i].dest_pt.x = pair->value.d;
           break;
         case 24:
+          if (civil)
+            {
+              GEODATA_FIELD (1, ref_pt2d.y, d, "%f");
+            }
           CHK_geomesh_pts;
           o->geomesh_pts[i].dest_pt.y = pair->value.d;
           LOG_TRACE ("%s.geomesh_pts[%d].dest_pt = (%f, %f) [2RD %d]\n",
                      obj->name, i, o->geomesh_pts[i].dest_pt.x, pair->value.d,
-                     13);
+                     14);
           break;
         case 97:
           i++;
@@ -5837,6 +6289,7 @@ add_GEODATA (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 }
 #  undef CHK_geomesh_pts
 #  undef CHK_geomesh_faces
+#  undef GEODATA_FIELD
 
 // read the DATATABLE columns (92 type, 2 name) with the cells of the column,
 // triggered on the first 92 within AcDbDataTable. A cell is 93 (long),
@@ -7314,6 +7767,7 @@ add_VALUEPARAMs (Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
   value->num_vars = pair->value.u;
   LOG_TRACE ("%s.%s = %d [BL %d]\n", "VALUEPARAM", "num_vars", pair->value.i,
              pair->code);
+  dxf_free_pair (pair);
   value->vars = (Dwg_VALUEPARAM_vars *)xcalloc (value->num_vars,
                                                 sizeof (Dwg_VALUEPARAM_vars));
   if (!value->vars)
@@ -7705,6 +8159,18 @@ add_ASSOCNETWORK (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   return NULL;
 }
 
+// An empty list is not kept, it is only freed by its count.
+static void *
+dxf_keep_list (void *restrict list, const BITCODE_BL num)
+{
+  if (!num)
+    {
+      free (list);
+      return NULL;
+    }
+  return list;
+}
+
 // with ASSOC2DCONSTRAINTGROUP, ASSOCNETWORK, ASSOCACTION
 static Dxf_Pair *
 add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
@@ -7745,7 +8211,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
       if (!pair)
         {
           num = i; // set the count to the elements read
-          o->deps = deps;
+          o->deps = (Dwg_ASSOCACTION_Deps *)dxf_keep_list (deps, num);
           o->num_deps = num;
           return NULL;
         }
@@ -7754,7 +8220,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           // the list ended early: keep the elements read, and return
           // the pair to new_object
           num = i;
-          o->deps = deps;
+          o->deps = (Dwg_ASSOCACTION_Deps *)dxf_keep_list (deps, num);
           o->num_deps = num;
           return pair;
         }
@@ -7766,7 +8232,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
       dxf_free_pair (pair);
       pair = NULL;
     }
-  o->deps = deps;
+  o->deps = (Dwg_ASSOCACTION_Deps *)dxf_keep_list (deps, num);
   o->num_deps = num;
 
   if (class_version > 1)
@@ -7794,7 +8260,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           if (!pair)
             {
               num = i;
-              o->owned_params = hv;
+              o->owned_params = (BITCODE_H *)dxf_keep_list (hv, num);
               o->num_owned_params = num;
               return NULL;
             }
@@ -7804,7 +8270,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
               // the list ended early: keep the elements read, and
               // return the pair to new_object
               num = i;
-              o->owned_params = hv;
+              o->owned_params = (BITCODE_H *)dxf_keep_list (hv, num);
               o->num_owned_params = num;
               return pair;
             }
@@ -7814,7 +8280,7 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           dxf_free_pair (pair);
           pair = NULL;
         }
-      o->owned_params = hv;
+      o->owned_params = (BITCODE_H *)dxf_keep_list (hv, num);
       o->num_owned_params = num;
 
       // AcDbAssocAction_fields writes a 90 0 before num_values
@@ -7839,12 +8305,12 @@ add_ASSOCACTION (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
             {
               // the value ended early: keep the elements read
               num = i;
-              o->values = values;
+              o->values = (Dwg_VALUEPARAM *)dxf_keep_list (values, num);
               o->num_values = num;
               return NULL;
             }
         }
-      o->values = values;
+      o->values = (Dwg_VALUEPARAM *)dxf_keep_list (values, num);
       o->num_values = num;
     }
 
@@ -8135,7 +8601,7 @@ add_PERSUBENTMGR (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   EXPECT_UINT_DXF ("class_version", 90, BL);
   FIELD_BL (unknown_0, 90);
   FIELD_BL (unknown_2, 90);
-  FIELD_BL (unknown_bl1, 90);
+  FIELD_BL (last_step_id, 90);
   if (o->records)
     {
       for (BITCODE_BL i = 0; i < o->num_records; i++)
@@ -8457,7 +8923,7 @@ add_ASSOCPERSSUBENTMANAGER (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   FIELD_BL (unknown_0, 90);
   FIELD_BL (unknown_2, 90);
 
-  FIELD_BL (unknown_bl1, 90);
+  FIELD_BL (last_step_id, 90);
   FIELD_BL (num_records, 90);
   FIELD_BL (num_steps, 90);
   free (o->steps);
@@ -8505,7 +8971,11 @@ add_ASSOCPERSSUBENTMANAGER (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
         }
     }
 
-  FIELD_BL (num_used_ids, 90);
+  // only with the version 2, the 290 with every version
+  if (o->class_version == 2)
+    {
+      FIELD_BL (num_used_ids, 90);
+    }
 
   pair = dxf_read_pair (dat);
   if (!pair || pair->code != 290)
@@ -8667,7 +9137,7 @@ dxf_read_pab (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           pab->values[j].parent = obj->tio.object;
           if (!add_VALUEPARAMs (dwg, dat, &pab->values[j]))
             {
-              pab->num_values = j;
+              pab->num_values = j + 1; // to free the partial one
               *failpair = NULL;
               return 1;
             }
@@ -9306,6 +9776,24 @@ add_POINTCLOUD (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   Dxf_Pair *pair = NULL;
   BITCODE_BL i;
 
+  // a re-read replaces the arrays
+  if (o->source_files)
+    {
+      for (i = 0; i < o->num_source_files; i++)
+        free (o->source_files[i]);
+      free (o->source_files);
+      o->source_files = NULL;
+      o->num_source_files = 0;
+    }
+  if (o->clippings)
+    {
+      for (i = 0; i < o->num_clippings; i++)
+        free (o->clippings[i].vertices);
+      free (o->clippings);
+      o->clippings = NULL;
+      o->num_clippings = 0;
+    }
+
 #  define NEXT_BD(field, dxf)                                                   \
   if (!dxf_next (&pair, dat, dxf, obj->name, #field))                         \
     return pair;                                                              \
@@ -9418,8 +9906,8 @@ add_POINTCLOUD (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
                      pair->value.i, pair->code);
           dxf_free_pair (pair);
           pair = NULL;
-          c->num_vertices = 2; // box or rectangle
-          if (c->type == 3)    // polygon
+          c->num_vertices = c->type == 3 ? 0 : 2; // box or rectangle
+          if (c->type == 3)                       // polygon
             {
               if (!dxf_next (&pair, dat, 94 + (int)i, obj->name,
                              "clippings.num_vertices"))
@@ -9478,6 +9966,22 @@ add_POINTCLOUDEX (Dwg_Object *restrict obj, Bit_Chain *restrict dat)
   Dwg_Data *dwg = obj->parent;
   Dxf_Pair *pair = NULL;
   BITCODE_BL i;
+
+  // a re-read replaces the arrays
+  if (o->croppings)
+    {
+      for (i = 0; i < o->num_croppings; i++)
+        free (o->croppings[i].pts);
+      free (o->croppings);
+      o->croppings = NULL;
+      o->num_croppings = 0;
+    }
+  free (o->invisible_scans);
+  o->invisible_scans = NULL;
+  o->num_invisible_scans = 0;
+  free (o->invisible_regions);
+  o->invisible_regions = NULL;
+  o->num_invisible_regions = 0;
 
   FIELD_BS (class_version, 70);
   FIELD_3BD (extents_min, 10);
@@ -11734,7 +12238,7 @@ do_return:
   // A minimal DXF will have no handle values, assign them then
   if (!obj->handle.value)
     {
-      BITCODE_RLL next_handle = dwg_next_handle (dwg);
+      BITCODE_RLL next_handle = dxf_next_handle (dwg);
       // pass obj so object_map is populated for dwg_resolve_handle later
       dwg_add_handle (&obj->handle, 0, next_handle, obj);
       // adds header_vars->CONTROL ref
@@ -12368,7 +12872,7 @@ add_proxy_entity_data (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
           has_numbits = true;
           LOG_TRACE ("%s.data_numbits = %u [BL 93]\n", obj->name, numbits);
         }
-      else if (pair->value.s.ptr)
+      else if (pair->value.s.ptr && pair->value.s.len)
         {
           // dxf_read_binary already decoded hex to binary for text DXF
           const size_t blen = pair->value.s.len;
@@ -12517,7 +13021,7 @@ add_block_preview (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
 static int
 add_SPLINE (Dwg_Entity_SPLINE *restrict o, Bit_Chain *restrict dat,
             Dxf_Pair *restrict pair, int *restrict jp,
-            BITCODE_RS *restrict flagp)
+            BITCODE_RS *restrict flagp, BITCODE_BL *restrict weight_idx)
 {
   int j = *jp;
   if (pair->code == 210 || pair->code == 220 || pair->code == 230)
@@ -12542,11 +13046,6 @@ add_SPLINE (Dwg_Entity_SPLINE *restrict o, Bit_Chain *restrict dat,
         {
           o->rational = 1;
           LOG_TRACE ("=> SPLINE.rational = 1 [B 0] (bit 2)\n");
-        }
-      if (flag & 16)
-        {
-          o->weighted = 1;
-          LOG_TRACE ("=> SPLINE.weighted = 1 [B 0] (bit 4)\n");
         }
       if (flag & 32)
         o->scenario = 2; // bezier: planar
@@ -12582,6 +13081,8 @@ add_SPLINE (Dwg_Entity_SPLINE *restrict o, Bit_Chain *restrict dat,
     {
       o->num_ctrl_pts = pair->value.i;
       *jp = 0;
+      *weight_idx = 0;
+      o->weighted = 0;
       free (o->ctrl_pts); // a repeated 73
       o->ctrl_pts = o->num_ctrl_pts ? (Dwg_SPLINE_control_point *)xcalloc (
                                           o->num_ctrl_pts,
@@ -12677,25 +13178,26 @@ add_SPLINE (Dwg_Entity_SPLINE *restrict o, Bit_Chain *restrict dat,
         *jp = 0;
       return 1; // found
     }
-  else if (pair->code == 41) // ctrl_pts[].w 3BD
+  else if (pair->code == 41) // ctrl_pts[].w
     {
-      if (j == 0)
-        j = (int)o->num_ctrl_pts;
-      j--;
-      if (!o->ctrl_pts || j < 0 || j >= (int)o->num_ctrl_pts)
+      const BITCODE_BL idx = *weight_idx;
+      if (!o->ctrl_pts || idx >= o->num_ctrl_pts)
         {
-          LOG_ERROR ("SPLINE.ctrl_pts[%d] overflow, max %d", j,
-                     o->num_ctrl_pts);
-          return 1; // found
+          LOG_ERROR ("SPLINE weight[" FORMAT_BL "] overflow, max " FORMAT_BL,
+                     idx, o->num_ctrl_pts);
+          return 1;
         }
-      o->ctrl_pts[j].w = pair->value.d;
-      LOG_TRACE ("SPLINE.ctrl_pts[%d].w = %f [BD* 41]\n", *jp,
-                 o->ctrl_pts[j].w);
-      j++;
-      *jp = j;
-      if (j == (int)o->num_ctrl_pts)
-        *jp = 0;
-      return 1; // found
+      if (!idx)
+        {
+          for (BITCODE_BL i = 0; i < o->num_ctrl_pts; i++)
+            o->ctrl_pts[i].w = 1.0;
+          o->weighted = 1;
+        }
+      o->ctrl_pts[idx].w = pair->value.d;
+      ++*weight_idx;
+      LOG_TRACE ("SPLINE.ctrl_pts[" FORMAT_BL "].w = %f [BD* 41]\n", idx,
+                 o->ctrl_pts[idx].w);
+      return 1;
     }
   else if (pair->code == 11) // fit_pts[].x 3BD
     {
@@ -12741,7 +13243,7 @@ add_SPLINE (Dwg_Entity_SPLINE *restrict o, Bit_Chain *restrict dat,
 static int
 add_HELIX_SPLINE (Dwg_Entity_HELIX *restrict o, Bit_Chain *restrict dat,
                   Dxf_Pair *restrict pair, int *restrict jp,
-                  BITCODE_RS *restrict flagp)
+                  BITCODE_RS *restrict flagp, BITCODE_BL *restrict weight_idx)
 {
   Dwg_Entity_SPLINE s;
   int found;
@@ -12768,7 +13270,7 @@ add_HELIX_SPLINE (Dwg_Entity_HELIX *restrict o, Bit_Chain *restrict dat,
   s.knots = o->knots;
   s.num_ctrl_pts = o->num_ctrl_pts;
   s.ctrl_pts = o->ctrl_pts;
-  found = add_SPLINE (&s, dat, pair, jp, flagp);
+  found = add_SPLINE (&s, dat, pair, jp, flagp, weight_idx);
   o->flag = s.flag;
   o->scenario = s.scenario;
   o->degree = s.degree;
@@ -13526,8 +14028,8 @@ add_AcDbBlockPolarStretchAction (Dwg_Object *restrict obj,
                  (unsigned)i, ARGS_REF (h->hdl), (unsigned)h->num_indexes);
     }
   FIELD_BL (bl78, 78);
-  FIELD_BD (bd141, 141);
-  FIELD_BD (bd140, 140);
+  FIELD_BD (distance_multiplier, 141);
+  FIELD_BD (angle_offset, 140);
   FIELD_BL (bl77, 77);
   return NULL;
 }
@@ -14554,7 +15056,7 @@ dxf_postprocess_SEQEND (Dwg_Object *restrict obj)
   // pre-R13 DXF has no handles. The owner's seqend ref needs one.
   if (!obj->handle.value)
     {
-      BITCODE_RLL next_handle = dwg_next_handle (dwg);
+      BITCODE_RLL next_handle = dxf_next_handle (dwg);
       dwg_add_handle (&obj->handle, 0, next_handle, obj);
       LOG_TRACE ("SEQEND.handle = (0.%d." FORMAT_HV ")\n", obj->handle.size,
                  obj->handle.value);
@@ -14582,7 +15084,8 @@ dxf_postprocess_SEQEND (Dwg_Object *restrict obj)
   // r12 and earlier: search for owner backwards
   if (!owner && !obj->tio.entity->ownerhandle)
     {
-      for (i = obj->index - 1; i > 0; i--)
+      // not before the first object
+      for (i = obj->index; i-- > 1;)
         {
           Dwg_Object *_o = &dwg->object[i];
           if (is_insert_polyline (_o->fixedtype))
@@ -14782,11 +15285,17 @@ move_out_BLOCK_CONTROL (Dwg_Object *restrict obj,
           LOG_TRACE ("BLOCK_CONTROL.num_entries = " FORMAT_BL "\n",
                      _ctrl->num_entries);
           if (j < _ctrl->num_entries) // if last, skip move, realloc is enough
-            /* 1 < 4 (was 5, i.e 0-4): 1, 2, 4-1-1: 2 */
+            /* 1 < 4 (was 5, i.e 0-4): move the 2, 3, 4 */
             memmove (&_ctrl->entries[j], &_ctrl->entries[j + 1],
-                     (_ctrl->num_entries - j - 1) * sizeof (BITCODE_H));
-          _ctrl->entries = (BITCODE_H *)realloc (
-              _ctrl->entries, _ctrl->num_entries * sizeof (BITCODE_H));
+                     (_ctrl->num_entries - j) * sizeof (BITCODE_H));
+          if (!_ctrl->num_entries) // no realloc to 0
+            {
+              free (_ctrl->entries);
+              _ctrl->entries = NULL;
+            }
+          else
+            _ctrl->entries = (BITCODE_H *)realloc (
+                _ctrl->entries, _ctrl->num_entries * sizeof (BITCODE_H));
           return 1;
         }
     }
@@ -14811,7 +15320,7 @@ move_out_LTYPE_CONTROL (Dwg_Object *restrict obj,
                      _ctrl->num_entries);
           if (j < _ctrl->num_entries)
             memmove (&_ctrl->entries[j], &_ctrl->entries[j + 1],
-                     (_ctrl->num_entries - j - 1) * sizeof (BITCODE_H));
+                     (_ctrl->num_entries - j) * sizeof (BITCODE_H));
           if (_ctrl->num_entries)
             _ctrl->entries = (BITCODE_H *)realloc (
                 _ctrl->entries, _ctrl->num_entries * sizeof (BITCODE_H));
@@ -15250,10 +15759,10 @@ add_SECTION_SETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
         goto invalid;
       SECTION_NEXT ();
       SECTION_EXPECT (90);
-      t->type = (BITCODE_BS)pair->value.l;
+      t->type = (BITCODE_BL)pair->value.l;
       SECTION_NEXT ();
       SECTION_EXPECT (91);
-      t->generation = (BITCODE_BS)pair->value.l;
+      t->generation = (BITCODE_BL)pair->value.l;
       SECTION_NEXT ();
       SECTION_EXPECT (92);
       if (pair->value.l < 0 || (size_t)pair->value.l > dat->size - dat->byte)
@@ -15304,10 +15813,10 @@ add_SECTION_SETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
               switch (pair->code)
                 {
                 case 90:
-                  g->num_geoms = (BITCODE_BL)pair->value.l;
+                  g->section_type = (BITCODE_BL)pair->value.l;
                   break;
                 case 91:
-                  g->hexindex = (BITCODE_BL)pair->value.l;
+                  g->geometry = (BITCODE_BL)pair->value.l;
                   break;
                 case 92:
                   g->flags = (BITCODE_BL)pair->value.l;
@@ -15376,10 +15885,10 @@ add_SECTION_SETTINGS (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
                   g->hatch_angle = pair->value.d;
                   break;
                 case 42:
-                  g->hatch_spacing = pair->value.d;
+                  g->hatch_scale = pair->value.d;
                   break;
                 case 43:
-                  g->hatch_scale = pair->value.d;
+                  g->hatch_spacing = pair->value.d;
                   break;
                 default:
                   goto invalid;
@@ -15524,8 +16033,8 @@ dxf_set_context_70 (Dwg_Object *restrict obj, Dxf_Pair *restrict pair)
 }
 
 /* LEADER context body: 70 num_points, num_points x (10,20,30) points,
-   11/21/31 x_direction, 290 b290, 12/22/32 inspt_offset, 13/23/33 endptproj.
-   No subclass marker of its own in DXF, all under
+   11/21/31 x_direction, 290 hookline_dir, 12/22/32 inspt_offset, 13/23/33
+   endptproj. No subclass marker of its own in DXF, all under
    AcDbAnnotScaleObjectContextData.
  */
 static int
@@ -15599,7 +16108,7 @@ dxf_set_leader_context (Dwg_Object *restrict obj, Dxf_Pair *restrict pair,
       o->endptproj.z = pair->value.d;
       return 1;
     case 290:
-      o->b290 = pair->value.i;
+      o->hookline_dir = pair->value.i;
       return 1;
     default:
       break;
@@ -15619,12 +16128,18 @@ dxf_set_leader_context (Dwg_Object *restrict obj, Dxf_Pair *restrict pair,
                                              ->tio.ACSH_EXTRUSION_CLASS       \
                                        : (void *)(obj)->tio.object            \
                                              ->tio.ACSH_SWEEP_CLASS))
+/* Whether the sweep entity (path 0) or the path entity (path 1) is stored as
+   ACIS, not as a curve */
+#  define ACSH_HAS_ACIS(o, path)                                              \
+  ((path) ? ((o)->path_entity_type && !ACSH_IS_CURVE ((o)->path_entity_type))\
+          : ((o)->method && !ACSH_IS_CURVE ((o)->method)))
 
-/* The SAT lines (1, 3) of the ACIS of an ACSH_SWEEP_CLASS or
-   ACSH_EXTRUSION_CLASS with the method 37, as the 3DSOLID. */
+/* The SAT lines (1, 3) of the ACIS of the sweep entity (path 0) or the path
+   entity (path 1) of an ACSH_SWEEP_CLASS or ACSH_EXTRUSION_CLASS, as the
+   3DSOLID. */
 static Dxf_Pair *
 add_ACSH_acis (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
-               Dxf_Pair *restrict pair)
+               Dxf_Pair *restrict pair, const int path)
 {
   Dwg_Object_ACSH_SWEEP_CLASS *o = ACSH_SWEEPLIKE (obj);
   Dwg_Object fake = *obj;
@@ -15636,14 +16151,14 @@ add_ACSH_acis (Dwg_Object *restrict obj, Bit_Chain *restrict dat,
   ent.tio._3DSOLID = (Dwg_Entity__3DSOLID *)&tmp;
   fake.supertype = DWG_SUPERTYPE_ENTITY;
   fake.tio.entity = &ent;
-  tmp.version = o->shsw_acis_version;
+  tmp.version = ACSH_ACIS (o, path, acis_version);
   pair = add_3DSOLID_encr (&fake, dat, pair);
-  o->shsw_acis_empty = 0;
-  o->shsw_acis_unknown = tmp.unknown;
-  o->shsw_num_blocks = tmp.num_blocks;
-  o->shsw_block_size = tmp.block_size;
-  o->shsw_encr_sat_data = tmp.encr_sat_data;
-  o->shsw_acis_data = tmp.acis_data;
+  ACSH_ACIS (o, path, acis_empty) = 0;
+  ACSH_ACIS (o, path, acis_unknown) = tmp.unknown;
+  ACSH_ACIS (o, path, num_blocks) = tmp.num_blocks;
+  ACSH_ACIS (o, path, block_size) = tmp.block_size;
+  ACSH_ACIS (o, path, encr_sat_data) = tmp.encr_sat_data;
+  ACSH_ACIS (o, path, acis_data) = tmp.acis_data;
   return pair;
 }
 
@@ -15659,8 +16174,8 @@ dxf_acsh_sweep_bl (Dwg_Object *restrict obj, const int code,
   if (IS_ACSH_SWEEPLIKE (obj))
     {
       Dwg_Object_ACSH_SWEEP_CLASS *o = ACSH_SWEEPLIKE (obj);
-      p = code == 92 ? &o->method : &o->shsw_bl93;
-      field = code == 92 ? "method" : "shsw_bl93";
+      p = code == 92 ? &o->method : &o->path_entity_type;
+      field = code == 92 ? "method" : "path_entity_type";
     }
   else if (obj->fixedtype == DWG_TYPE_ACSH_REVOLVE_CLASS && code == 92)
     p = &obj->tio.object->tio.ACSH_REVOLVE_CLASS->method;
@@ -15680,9 +16195,9 @@ dxf_acsh_sweep_size (Dwg_Object *restrict obj, const int idx,
   if (IS_ACSH_SWEEPLIKE (obj))
     {
       Dwg_Object_ACSH_SWEEP_CLASS *o = ACSH_SWEEPLIKE (obj);
-      p = idx == 1 ? &o->shsw_text_size : &o->shsw_text2_size;
-      data = idx == 1 ? o->shsw_text : o->shsw_text2;
-      field = idx == 1 ? "shsw_text_size" : "shsw_text2_size";
+      p = idx == 1 ? &o->sweep_entity_size : &o->path_entity_size;
+      data = idx == 1 ? o->sweep_entity : o->path_entity;
+      field = idx == 1 ? "sweep_entity_size" : "path_entity_size";
     }
   else if (obj->fixedtype == DWG_TYPE_ACSH_REVOLVE_CLASS && idx == 1)
     {
@@ -15707,9 +16222,9 @@ dxf_acsh_sweep_data (Dwg_Object *restrict obj, const int run, BITCODE_TF data,
   if (IS_ACSH_SWEEPLIKE (obj))
     {
       Dwg_Object_ACSH_SWEEP_CLASS *o = ACSH_SWEEPLIKE (obj);
-      pdata = run == 0 ? &o->shsw_text : &o->shsw_text2;
-      psize = run == 0 ? &o->shsw_text_size : &o->shsw_text2_size;
-      field = run == 0 ? "shsw_text" : "shsw_text2";
+      pdata = run == 0 ? &o->sweep_entity : &o->path_entity;
+      psize = run == 0 ? &o->sweep_entity_size : &o->path_entity_size;
+      field = run == 0 ? "sweep_entity" : "path_entity";
     }
   else if (obj->fixedtype == DWG_TYPE_ACSH_REVOLVE_CLASS && run == 0)
     {
@@ -15975,7 +16490,7 @@ dxf_reconcile_binary_size (void *restrict _obj, const char *restrict name,
 /* For tables, entities and objects.
  */
 /* The handle code of a generic object field, by DXF group and field name.
-   Defaults to a soft pointer. */
+   Defaults to a hard pointer. 4 is a soft pointer, 3 a hard owner. */
 static int
 dxf_field_hdl_code (const Dwg_Object *restrict obj, const char *restrict name,
                     const char *restrict fname, const int dxf)
@@ -16016,7 +16531,244 @@ dxf_field_hdl_code (const Dwg_Object *restrict obj, const char *restrict name,
     code = 3;
   else if (strEQc (fname, "shadeplot"))
     code = 4;
+  else if (strEQc (fname, "section_settings"))
+    code = 3;
+  else if (strEQc (fname, "backup_entity"))
+    code = 4;
+  else if (strEQc (fname, "viewport")
+           && obj->fixedtype == DWG_TYPE_GEOMAPIMAGE)
+    code = 4;
   return code;
+}
+
+/* The DXF groups of an object of a class we do not have: it is kept as a
+   proxy with them as its data, as others do. 0: off, 1: its handle, owner,
+   reactors and xdictionary, as with every object, 2: its groups, from the
+   first subclass on, 3: its EED. */
+static int dxf_proxy_state = 0;
+static Dwg_Resbuf *dxf_proxy_root = NULL, *dxf_proxy_last = NULL;
+
+static void
+dxf_proxy_add_pair (const Dwg_Data *restrict dwg,
+                    const Dxf_Pair *restrict pair)
+{
+  const Dwg_Resbuf_Value_Type type = dwg_proxy_dxf_value_type (pair->code);
+  Dwg_Resbuf *rb;
+  double num = 0.0;
+  int64_t inum = 0;
+
+  // the number of the pair, as read by its own type. An integer is not
+  // converted via a double: 65535 for a -1 fits no short
+  switch (pair->type)
+    {
+    case DWG_VT_BOOL:
+    case DWG_VT_INT8:
+    case DWG_VT_INT16:
+      inum = (int64_t)pair->value.i;
+      num = (double)inum;
+      break;
+    case DWG_VT_INT32:
+      inum = (int64_t)pair->value.l;
+      num = (double)inum;
+      break;
+    case DWG_VT_INT64:
+      inum = (int64_t)pair->value.rll;
+      num = (double)pair->value.rll;
+      break;
+    case DWG_VT_REAL:
+    case DWG_VT_POINT3D:
+      num = pair->value.d;
+      // not a nan, nor out of range
+      if (num > -9.2e18 && num < 9.2e18)
+        inum = (int64_t)num;
+      break;
+    case DWG_VT_HANDLE:
+    case DWG_VT_OBJECTID:
+      inum = (int64_t)pair->value.u;
+      num = (double)inum;
+      break;
+    default:
+      break;
+    }
+  // the y and z of a point are no groups of their own
+  if (dxf_proxy_last && type == DWG_VT_REAL
+      && dwg_proxy_dxf_value_type (dxf_proxy_last->type) == DWG_VT_POINT3D
+      && (pair->code == dxf_proxy_last->type + 10
+          || pair->code == dxf_proxy_last->type + 20))
+    {
+      dxf_proxy_last->value.pt[(pair->code - dxf_proxy_last->type) / 10] = num;
+      return;
+    }
+  if (type == DWG_VT_INVALID)
+    {
+      LOG_WARN ("Skip the DXF code %d of a proxy", pair->code);
+      return;
+    }
+  rb = (Dwg_Resbuf *)calloc (1, sizeof (Dwg_Resbuf));
+  if (!rb)
+    return;
+  rb->type = pair->code;
+  if (dxf_proxy_last)
+    dxf_proxy_last->nextrb = rb;
+  else
+    dxf_proxy_root = rb;
+  dxf_proxy_last = rb;
+  switch (type)
+    {
+    case DWG_VT_STRING:
+      if (pair->type == DWG_VT_STRING && pair->value.s.ptr)
+        {
+          const size_t len = strlen (pair->value.s.ptr);
+          rb->value.str.u.data = strdup (pair->value.s.ptr);
+          rb->value.str.size = len > 0xffff ? 0xffff : (unsigned short)len;
+          // UTF-8 since r2007, else in the codepage of the drawing
+          if (dwg->header.from_version < R_2007)
+            rb->value.str.codepage = dwg->header.codepage & 0x7fff;
+        }
+      else if (pair->type == DWG_VT_HANDLE || pair->type == DWG_VT_OBJECTID)
+        { // 105
+          char hdl[16];
+          snprintf (hdl, sizeof (hdl), "%X", pair->value.u);
+          rb->value.str.u.data = strdup (hdl);
+          rb->value.str.size = (unsigned short)strlen (hdl);
+        }
+      break;
+    case DWG_VT_POINT3D:
+      rb->value.pt[0] = num;
+      break;
+    case DWG_VT_REAL:
+      rb->value.dbl = num;
+      break;
+    case DWG_VT_INT16:
+      rb->value.i16 = (short)(inum & 0xffff);
+      break;
+    case DWG_VT_INT8:
+    case DWG_VT_BOOL:
+      rb->value.i8 = (char)(inum & 0xff); // char may be unsigned
+      break;
+    case DWG_VT_INT32:
+      rb->value.i32 = (int)(inum & 0xffffffff);
+      break;
+    case DWG_VT_INT64:
+      rb->value.i64 = (BITCODE_BLL)inum;
+      break;
+    case DWG_VT_BINARY:
+      if (pair->type == DWG_VT_BINARY && pair->value.s.ptr
+          && pair->value.s.len)
+        {
+          const size_t len
+              = pair->value.s.len > 0xffff ? 0xffff : pair->value.s.len;
+          rb->value.str.u.data = (char *)malloc (len);
+          if (rb->value.str.u.data)
+            {
+              memcpy (rb->value.str.u.data, pair->value.s.ptr, len);
+              rb->value.str.size = (unsigned short)len;
+            }
+        }
+      break;
+    case DWG_VT_HANDLE:
+    case DWG_VT_OBJECTID:
+      rb->value.absref = pair->value.u;
+      break;
+    default:
+      break;
+    }
+}
+
+/* The classes without an own importer which repeat a DXF code for several
+   fields: such a group is the next field in the order of the struct, not
+   the first field with this code. */
+static bool
+dxf_fields_in_order (const Dwg_Object_Type type)
+{
+  switch (type)
+    {
+    case DWG_TYPE_IDWSTREAM:
+    case DWG_TYPE_DRAWINGVIEW:
+    case DWG_TYPE_GEOMAPDEF:
+    case DWG_TYPE_ASSOCBOOLOPERACTIONBODY:
+    case DWG_TYPE_ASSOCCOORDSYSTEMACTIONPARAM:
+    case DWG_TYPE_ASSOCIMPLIEDSURFACEORSOLIDACTIONBODY:
+    case DWG_TYPE_ASSOCINVENTORPERSSUBENTIDMANAGER:
+    case DWG_TYPE_ASSOCTRIMMINGBODYACTIONPARAM:
+    case DWG_TYPE_ASSOCTRIMMINGPATHACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWBORDERACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWLABELACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWREPACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWREPHATCHACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWSTYLEACTIONPARAM:
+    case DWG_TYPE_ASSOCVIEWSYMBOLACTIONPARAM:
+    case DWG_TYPE_SYMODELSPACEVIEWSELSET:
+    case DWG_TYPE_VIEWREPIMAGE:
+    case DWG_TYPE_VIEWREPDETAILDEFINITION:
+    case DWG_TYPE_VIEWREPINVENTORSOURCE:
+    case DWG_TYPE_VIEWREPORIENTATION:
+    case DWG_TYPE_VIEWREPSECTIONDEFINITION:
+    case DWG_TYPE_VIEWREPSTANDARD:
+      return true;
+    default:
+      return false;
+    }
+}
+
+/* The field for this DXF code after the last one, by its offset in the
+   struct. The fields are sorted by name. NULL if there is none. */
+static const Dwg_DYNAPI_field *
+dxf_next_field_in_order (const Dwg_DYNAPI_field *restrict fields,
+                         const short code, int *restrict last_offset)
+{
+  const Dwg_DYNAPI_field *f, *next = NULL, *last = NULL;
+  for (f = fields; f->name; f++)
+    {
+      if (!f->dxf)
+        continue;
+      if ((int)f->offset == *last_offset)
+        last = f;
+      else if (f->dxf == code && (int)f->offset > *last_offset
+               && (!next || f->offset < next->offset))
+        next = f;
+    }
+  // the y or z of the last point
+  if (last && (*last->type == '3' || *last->type == '2')
+      && (code == last->dxf + 10 || code == last->dxf + 20))
+    return last;
+  // an array takes all the following values
+  if (next && (!next->is_malloc || next->is_string))
+    *last_offset = (int)next->offset;
+  return next;
+}
+
+// The layouts differ (GHSA-hh9f-2fpf-p5w6): the INSERT buffer must not be
+// reinterpreted as MINSERT. Move the fields to a fresh object.
+static Dwg_Entity_MINSERT *
+dxf_INSERT_to_MINSERT (Dwg_Object *restrict obj)
+{
+  Dwg_Entity_INSERT *ins = obj->tio.entity->tio.INSERT;
+  Dwg_Entity_MINSERT *mins
+      = (Dwg_Entity_MINSERT *)calloc (1, sizeof (Dwg_Entity_MINSERT));
+  if (!mins)
+    return NULL;
+  mins->parent = ins->parent;
+  mins->ins_pt = ins->ins_pt;
+  mins->scale_flag = ins->scale_flag;
+  mins->scale = ins->scale;
+  mins->rotation = ins->rotation;
+  mins->extrusion = ins->extrusion;
+  mins->has_attribs = ins->has_attribs;
+  mins->num_owned = ins->num_owned;
+  mins->num_cols = ins->num_cols;
+  mins->num_rows = ins->num_rows;
+  mins->col_spacing = ins->col_spacing;
+  mins->row_spacing = ins->row_spacing;
+  mins->block_header = ins->block_header;
+  mins->first_attrib = ins->first_attrib;
+  mins->last_attrib = ins->last_attrib;
+  mins->attribs = ins->attribs;
+  mins->seqend = ins->seqend;
+  free (ins->block_name);
+  free (ins);
+  obj->tio.entity->tio.MINSERT = mins;
+  return mins;
 }
 
 static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
@@ -16032,6 +16784,12 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
   char subclass[80];
   char text[256]; // FIXME
   int in_xdict = 0;
+  // A repeated subclass marker must not re-enter the reader of a whole
+  // subclass, the previous arrays would be lost with new counts.
+  uint32_t seen_subclass[16];
+  unsigned num_seen_subclass = 0;
+  int subclass_repeated = 0;
+#  define SUBCLASS_ONCE(nam) (!subclass_repeated && strEQc (subclass, nam))
   int in_reactors = 0;
   int in_blkrefs = 0;
   int in_embedobj = 0;
@@ -16041,10 +16799,14 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
   // BITCODE_BL rcount1, rcount2, rcount3, vcount;
   // Bit_Chain *hdl_dat, *str_dat;
   int j = 0, k = 0, l = 0, error = 0;
+  int last_field_offset = -1; // with dxf_fields_in_order
+  int drawingview_40 = 0;     // the reals of its two vectors
+  BITCODE_BL spline_weight_idx = 0;
   int es_idx[5]
       = { 0, 0, 0, 0, 0 };      // sweep surface matrices 40, 46, 47, 41, 42
   int surf_bin = 0;             // sweep surface 310 data run
   int acsh_n90 = 0;             // the 90 of an ACSH sweep or revolve
+  int acsh_path = 0;            // after the 93 of an ACSH sweep: its path
   int loft_idx = -1;            // the current ACSH_LOFT_CLASS crosssect
   int loft_gidx = -1;           // the current ACSH_LOFT_CLASS guide
   int loft_srf = 0;             // the LOFTEDSURFACE profile 90s: even, odd
@@ -16053,8 +16815,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
   BITCODE_BL sf_idx = 0;        // SPATIAL_FILTER matrix values (40)
   BITCODE_BS sf_nv = 0;         // SPATIAL_FILTER clip vertices
   int emb_phase = 0;            // embedded MTEXT: 0 fields, 1 the rest
+  int vertex_widths = 0;        // VERTEX_2D groups 40 (1) and 41 (2) seen
   int sf_front_done = 0, sf_back_done = 0;
   BITCODE_BL i = i_p ? *i_p : 0;
+  bool xrecord_has_cloning = false;
   int cur_cell = -1;
   size_t written = 0;
   BITCODE_RL curr_inserts = 0;
@@ -16374,6 +17138,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
       // TODO better the layer of its owner
       obj->tio.entity->layer = dwg->header_vars.CLAYER; // default
     }
+  else if (obj->fixedtype == DWG_TYPE_XRECORD)
+    obj->tio.object->tio.XRECORD->cloning = 1; // keep existing
 
   // Some objects have various subtypes under one name, like DIMENSION.
   // TODO OBJECTCONTEXTDATA, ...
@@ -16398,6 +17164,47 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                pair->value.l == 0L)
         goto next_pair;
 #  endif
+      // SHAPE: 2 is the name of the shape in its shapefile, which we do not
+      // read. Not the style_id, the number of the shape there.
+      if (pair->code == 2 && obj->fixedtype == DWG_TYPE_SHAPE)
+        goto next_pair;
+      // DRAWINGVIEW: 40, 40 the scaled_direction, 40, 40 the insertion_point
+      if (pair->code == 40 && obj->fixedtype == DWG_TYPE_DRAWINGVIEW)
+        {
+          Dwg_Entity_DRAWINGVIEW *o = obj->tio.entity->tio.DRAWINGVIEW;
+          BITCODE_2RD *vec = drawingview_40 < 2 ? &o->scaled_direction
+                                                : &o->insertion_point;
+          if (drawingview_40 & 1)
+            vec->y = pair->value.d;
+          else
+            vec->x = pair->value.d;
+          LOG_TRACE ("DRAWINGVIEW.%s.%c = %f [2RD 40]\n",
+                     drawingview_40 < 2 ? "scaled_direction"
+                                        : "insertion_point",
+                     drawingview_40 & 1 ? 'y' : 'x', pair->value.d);
+          drawingview_40++;
+          goto next_pair;
+        }
+      // The groups of an object of an unknown class, kept as proxy.
+      if (dxf_proxy_state
+          && (obj->fixedtype == DWG_TYPE_PROXY_OBJECT
+              || obj->fixedtype == DWG_TYPE_PROXY_ENTITY))
+        {
+          if (pair->code == 1001)
+            dxf_proxy_state = 3;
+          // an entity has the common groups in between
+          else if (pair->code == 100 && dxf_proxy_state == 1
+                   && !(is_entity && pair->value.s.ptr
+                        && strEQc (pair->value.s.ptr, "AcDbEntity")))
+            dxf_proxy_state = 2;
+          if (dxf_proxy_state == 2)
+            {
+              dxf_proxy_add_pair (dwg, pair);
+              goto next_pair;
+            }
+        }
+      if (pair->code == 40 || pair->code == 41)
+        vertex_widths |= pair->code - 39;
       // The ATTRIB attribute type (1 single, 2 multi-line, 4 constant) is 71
       // in the AcDbXrecord subclass, not the text generation.
       if (pair->code == 71 && obj->fixedtype == DWG_TYPE_ATTRIB && !in_embedobj
@@ -16447,8 +17254,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               break;
             case 95:
               o->version = pair->value.u;
-              o->maint_version = pair->value.u >> 8;
-              o->dwg_version = pair->value.u & 0xff;
+              o->maint_version = pair->value.u >> 16;
+              o->dwg_version = pair->value.u & 0xffff;
               LOG_TRACE ("PROXY_OBJECT.version = 0x%x [BLx 95]\n", o->version);
               break;
             case 70:
@@ -16602,6 +17409,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               {
                 if (dxfname && dxfname != obj->dxfname)
                   free (dxfname);
+                dxf_drop_object_names (obj->index);
                 dwg_free_object (obj);
                 dxfname = NULL;
                 dwg->num_objects--;
@@ -16619,9 +17427,17 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                 // dwg->object[], invalidating obj. Re-fetch by index before
                 // dereferencing it again (GHSA-qcxp-m6vj-h5h8).
                 BITCODE_BL objidx = obj->index;
-                Dwg_Object_VX_TABLE_RECORD *vx = dwg_add_VX (dwg, "");
-                Dwg_Object *vxobj = dwg_obj_generic_to_object (vx, &error);
+                Dwg_Object_VX_TABLE_RECORD *vx;
+                Dwg_Object *vxobj;
                 Dwg_Entity_VIEWPORT *_vobj;
+                // dwg_add_VX takes its handles from the HANDSEED. Without a
+                // $HANDSEED this starts above the handles of the DXF, and
+                // not after the last object.
+                if (!dwg->header_vars.HANDSEED)
+                  dwg->header_vars.HANDSEED = dwg_add_handleref (
+                      dwg, 0, dxf_next_handle (dwg), NULL);
+                vx = dwg_add_VX (dwg, "");
+                vxobj = dwg_obj_generic_to_object (vx, &error);
                 obj = &dwg->object[objidx];
                 _vobj = obj->tio.entity->tio.VIEWPORT;
                 vx->is_on = 1; // until its 68 says otherwise (postprocess)
@@ -16718,6 +17534,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
           }
           break;
         case 8:
+          if (obj->fixedtype == DWG_TYPE_XRECORD)
+            goto object_default;
           if (is_entity && pair->value.s.ptr)
             {
               BITCODE_H handle = find_tablehandle (dwg, pair);
@@ -16746,6 +17564,18 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                 break;
               strncpy (subclass, pair->value.s.ptr, 79);
               subclass[79] = '\0';
+              {
+                uint32_t h = 2166136261u;
+                unsigned si;
+                for (si = 0; subclass[si]; si++)
+                  h = (h ^ (unsigned char)subclass[si]) * 16777619u;
+                subclass_repeated = 0;
+                for (si = 0; si < num_seen_subclass; si++)
+                  if (seen_subclass[si] == h)
+                    subclass_repeated = 1;
+                if (!subclass_repeated && num_seen_subclass < 16)
+                  seen_subclass[num_seen_subclass++] = h;
+              }
               // set the real objname
               if (strEQc (obj->name, "DIMENSION_ANG2LN")
                   || strEQc (obj->name, "DIMENSION"))
@@ -16861,38 +17691,13 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               else if (strEQc (obj->name, "INSERT")
                        && strEQc (subclass, "AcDbMInsertBlock"))
                 {
-                  Dwg_Entity_INSERT *ins = (Dwg_Entity_INSERT *)_obj;
-                  // The layouts differ (GHSA-hh9f-2fpf-p5w6): the INSERT
-                  // buffer must not be reinterpreted as MINSERT. Move the
-                  // fields to a fresh object.
-                  Dwg_Entity_MINSERT *mins = (Dwg_Entity_MINSERT *)calloc (
-                      1, sizeof (Dwg_Entity_MINSERT));
+                  Dwg_Entity_MINSERT *mins = dxf_INSERT_to_MINSERT (obj);
                   if (!mins)
                     {
                       LOG_ERROR ("Out of memory");
                       goto invalid_dxf;
                     }
                   UPGRADE_ENTITY (INSERT, MINSERT)
-                  mins->parent = ins->parent;
-                  mins->ins_pt = ins->ins_pt;
-                  mins->scale_flag = ins->scale_flag;
-                  mins->scale = ins->scale;
-                  mins->rotation = ins->rotation;
-                  mins->extrusion = ins->extrusion;
-                  mins->has_attribs = ins->has_attribs;
-                  mins->num_owned = ins->num_owned;
-                  mins->num_cols = ins->num_cols;
-                  mins->num_rows = ins->num_rows;
-                  mins->col_spacing = ins->col_spacing;
-                  mins->row_spacing = ins->row_spacing;
-                  mins->block_header = ins->block_header;
-                  mins->first_attrib = ins->first_attrib;
-                  mins->last_attrib = ins->last_attrib;
-                  mins->attribs = ins->attribs;
-                  mins->seqend = ins->seqend;
-                  free (ins->block_name);
-                  free (ins);
-                  obj->tio.entity->tio.MINSERT = mins;
                   _obj = (void *)mins;
                 }
 
@@ -16913,7 +17718,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                       *subclass = '\0';
                     }
                 }
-              if (strEQc (subclass, "AcDbField"))
+              if (SUBCLASS_ONCE ("AcDbField"))
                 {
                   dxf_free_pair (pair);
                   pair = add_FIELD (obj, dat); // NULL for success
@@ -16932,7 +17737,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
 
               // with PERSUBENTMGR or ASSOCPERSSUBENTMANAGER
               if (obj->fixedtype == DWG_TYPE_PERSUBENTMGR
-                  && strEQc (subclass, "AcDbPersSubentManager"))
+                  && SUBCLASS_ONCE ("AcDbPersSubentManager"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -16943,7 +17748,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_BREAKPOINTREF
-                       && strEQc (subclass, "AcDbBreakPointRef"))
+                       && SUBCLASS_ONCE ("AcDbBreakPointRef"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -16955,7 +17760,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                   goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_BREAKDATA
-                       && strEQc (subclass, "AcDbBreakData"))
+                       && SUBCLASS_ONCE ("AcDbBreakData"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -16967,7 +17772,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                   goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_SPATIAL_INDEX
-                       && strEQc (subclass, "AcDbSpatialIndex"))
+                       && SUBCLASS_ONCE ("AcDbSpatialIndex"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -16978,7 +17783,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCPERSSUBENTMANAGER
-                       && strEQc (subclass, "AcDbAssocPersSubentManager"))
+                       && SUBCLASS_ONCE ("AcDbAssocPersSubentManager"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -16989,7 +17794,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_MLEADEROBJECTCONTEXTDATA
-                       && strEQc (subclass, "AcDbAnnotScaleObjectContextData"))
+                       && SUBCLASS_ONCE ("AcDbAnnotScaleObjectContextData"))
                 {
                   // the subclass marker. Then the scale 340 and the
                   // AnnotContext of the MULTILEADER, without the CONTEXT_DATA{
@@ -17015,7 +17820,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               else if ((obj->fixedtype == DWG_TYPE_ASSOCALIGNEDDIMACTIONBODY
                         || obj->fixedtype
                                == DWG_TYPE_ASSOC3POINTANGULARDIMACTIONBODY)
-                       && strEQc (subclass, "AcDbAssocActionBody"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionBody"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -17036,7 +17841,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCCOMPOUNDACTIONPARAM
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCCOMPOUNDACTIONPARAM (obj, dat);
@@ -17049,7 +17854,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                         || obj->fixedtype == DWG_TYPE_ASSOCOBJECTACTIONPARAM
                         || obj->fixedtype == DWG_TYPE_ASSOCVERTEXACTIONPARAM
                         || obj->fixedtype == DWG_TYPE_ASSOCASMBODYACTIONPARAM)
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCSINGLEDEPENDENCYACTIONPARAM (obj, dat);
@@ -17059,7 +17864,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCOSNAPPOINTREFACTIONPARAM
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCOSNAPPOINTREFACTIONPARAM (obj, dat);
@@ -17069,7 +17874,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCPOINTREFACTIONPARAM
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCPOINTREFACTIONPARAM (obj, dat);
@@ -17079,7 +17884,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCPATHACTIONPARAM
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCPATHACTIONPARAM (obj, dat);
@@ -17089,7 +17894,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (is_ASSOCSURFACEACTIONBODY (obj)
-                       && strEQc (subclass, "AcDbAssocActionBody"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionBody"))
                 {
                   dxf_free_pair (pair);
                   pair = dxf_read_pair (dat);
@@ -17102,7 +17907,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                         || obj->fixedtype == DWG_TYPE_ASSOCARRAYPOLARPARAMETERS
                         || obj->fixedtype
                                == DWG_TYPE_ASSOCARRAYRECTANGULARPARAMETERS)
-                       && strEQc (subclass, "AcDbAssocArrayParameters"))
+                       && SUBCLASS_ONCE ("AcDbAssocArrayParameters"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCARRAYPARAMETERS (obj, dat);
@@ -17112,7 +17917,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ACIDSTREAM
-                       && strEQc (subclass, "AcIdStream"))
+                       && SUBCLASS_ONCE ("AcIdStream"))
                 {
                   dxf_free_pair (pair);
                   // returns with the next pair
@@ -17120,7 +17925,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                   goto start_loop;
                 }
               else if (obj->fixedtype == DWG_TYPE_LIGHTLIST
-                       && strEQc (subclass, "AcDbLightList"))
+                       && SUBCLASS_ONCE ("AcDbLightList"))
                 {
                   dxf_free_pair (pair);
                   pair = add_LIGHTLIST (obj, dat);
@@ -17131,7 +17936,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                 }
               // with ASSOCDEPENDENCY or ACDBASSOCGEOMDEPENDENCY
               else if (strEQc (obj->name, "ASSOCDEPENDENCY")
-                       && strEQc (subclass, "AcDbAssocDependency"))
+                       && SUBCLASS_ONCE ("AcDbAssocDependency"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCDEPENDENCY (obj, dat); // NULL for success
@@ -17143,7 +17948,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               // with ASSOCVALUEDEPENDENCY or ACDBASSOCGEOMDEPENDENCY
               else if (strstr (obj->name, "ASSOC")
                        && strstr (obj->name, "DEPENDENCY")
-                       && strEQc (subclass, "AcDbAssocDependency"))
+                       && SUBCLASS_ONCE ("AcDbAssocDependency")
+                       && dwg_dynapi_entity_field (obj->name, "assocdep"))
                 {
                   dxf_free_pair (pair);
                   pair
@@ -17156,7 +17962,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               else if (strstr (obj->name, "BLOCK")
                        && strstr (obj->name, "CONSTRAINTPARAMETER")
                        && !strstr (obj->name, "ENTITY")
-                       && strEQc (subclass, "AcDbBlockConstraintParameter"))
+                       && SUBCLASS_ONCE ("AcDbBlockConstraintParameter"))
                 {
                   dxf_free_pair (pair);
                   pair = add_BLOCKCONSTRAINTPARAMETER (obj, dat);
@@ -17178,15 +17984,15 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if ((obj->fixedtype == DWG_TYPE_POINTCLOUD
-                        && strEQc (subclass, "AcDbPointCloud"))
+                        && SUBCLASS_ONCE ("AcDbPointCloud"))
                        || (obj->fixedtype == DWG_TYPE_POINTCLOUDEX
-                           && strEQc (subclass, "AcDbPointCloudEx"))
+                           && SUBCLASS_ONCE ("AcDbPointCloudEx"))
                        || (obj->fixedtype == DWG_TYPE_POINTCLOUDDEF
-                           && strEQc (subclass, "AcDbPointCloudDef"))
+                           && SUBCLASS_ONCE ("AcDbPointCloudDef"))
                        || (obj->fixedtype == DWG_TYPE_POINTCLOUDDEFEX
-                           && strEQc (subclass, "AcDbPointCloudDefEx"))
+                           && SUBCLASS_ONCE ("AcDbPointCloudDefEx"))
                        || (obj->fixedtype == DWG_TYPE_POINTCLOUDCOLORMAP
-                           && strEQc (subclass, "AcDbPointCloudColorMap")))
+                           && SUBCLASS_ONCE ("AcDbPointCloudColorMap")))
                 {
                   dxf_free_pair (pair);
                   switch (obj->fixedtype)
@@ -17213,7 +18019,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_TABLECONTENT
-                       && strEQc (subclass, "AcDbLinkedData"))
+                       && SUBCLASS_ONCE ("AcDbLinkedData"))
                 {
                   Dwg_Object_TABLECONTENT *_o
                       = obj->tio.object->tio.TABLECONTENT;
@@ -17226,7 +18032,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_DATALINK
-                       && strEQc (subclass, "AcDbDataLink"))
+                       && SUBCLASS_ONCE ("AcDbDataLink"))
                 {
                   dxf_free_pair (pair);
                   pair = add_DATALINK (obj, dat);
@@ -17236,7 +18042,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_BLOCKUSERPARAMETER
-                       && strEQc (subclass, "AcDbBlockUserParameter"))
+                       && SUBCLASS_ONCE ("AcDbBlockUserParameter"))
                 {
                   dxf_free_pair (pair);
                   pair = add_BLOCKUSERPARAMETER (obj, dat);
@@ -17246,7 +18052,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCVALUEDEPENDENCY
-                       && strEQc (subclass, "AcDbAssocValueDependency"))
+                       && SUBCLASS_ONCE ("AcDbAssocValueDependency"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCVALUEDEPENDENCY (obj, dat);
@@ -17256,7 +18062,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCVARIABLE
-                       && strEQc (subclass, "AcDbAssocVariable"))
+                       && SUBCLASS_ONCE ("AcDbAssocVariable"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCVARIABLE (obj, dat);
@@ -17266,7 +18072,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     goto start_loop; /* failure */
                 }
               else if (obj->fixedtype == DWG_TYPE_ASSOCEDGEACTIONPARAM
-                       && strEQc (subclass, "AcDbAssocActionParam"))
+                       && SUBCLASS_ONCE ("AcDbAssocActionParam"))
                 {
                   dxf_free_pair (pair);
                   pair = add_ASSOCEDGEACTIONPARAM (obj, dat);
@@ -17275,7 +18081,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                   else
                     goto start_loop; /* failure */
                 }
-              // with ASSOC2DCONSTRAINTGROUP, ASSOCNETWORK, ASSOCACTION
+              // with ASSOC2DCONSTRAINTGROUP, ASSOCNETWORK, ASSOCACTION.
+              // These free their lists first, a re-read replaces them.
               else if (strstr (obj->name, "ASSOC")
                        && strEQc (subclass, "AcDbAssocAction"))
                 {
@@ -17587,6 +18394,23 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                              (unsigned)si, ARGS_REF (o->sections[si]));
                 }
             }
+          // the viewport of its view rep, after the owner
+          else if (obj->fixedtype == DWG_TYPE_VIEWREPBLOCKREFERENCE
+                   && obj->tio.entity->ownerhandle
+                   && strEQc (subclass, "AcDbViewRepBlockReference"))
+            {
+              Dwg_Entity_VIEWREPBLOCKREFERENCE *o
+                  = obj->tio.entity->tio.VIEWREPBLOCKREFERENCE;
+              o->viewport = dwg_add_handleref (dwg, 4, pair->value.u, NULL);
+              LOG_TRACE ("VIEWREPBLOCKREFERENCE.viewport = " FORMAT_REF
+                         " [H 330]\n",
+                         ARGS_REF (o->viewport));
+            }
+          // a field, not the owner again
+          else if (dxf_fields_in_order (obj->fixedtype)
+                   && (is_entity ? obj->tio.entity->ownerhandle
+                                 : obj->tio.object->ownerhandle))
+            goto search_field;
           // valid ownerhandle, if not XRECORD with an ownerhandle already
           else if (pair->code == 330
                    && (obj->fixedtype != DWG_TYPE_XRECORD
@@ -17829,6 +18653,58 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
             }
           // fall through
         case 70:
+          // A pre-r13 DXF has no subclass markers: there the flag tells the
+          // kind of a POLYLINE and of its VERTEX, as in a pre-r13 DWG. Kept
+          // as 2D the faces of a polyface mesh were lost.
+          if (pair->code == 70 && dwg->header.from_version < R_13b1
+              && obj->fixedtype == DWG_TYPE_POLYLINE_2D
+              && (pair->value.i & (8 | 16 | 64)))
+            {
+              const int plflag = pair->value.i;
+              const size_t off = offsetof (Dwg_Entity_POLYLINE_2D, flag);
+              // the others have no elevation, thickness nor widths there
+              memset ((char *)_obj + off, 0,
+                      sizeof (Dwg_Entity_POLYLINE_2D) - off);
+              if (plflag & 64)
+                {
+                  UPGRADE_ENTITY (POLYLINE_2D, POLYLINE_PFACE)
+                }
+              else if (plflag & 16)
+                {
+                  UPGRADE_ENTITY (POLYLINE_2D, POLYLINE_MESH)
+                }
+              else
+                {
+                  UPGRADE_ENTITY (POLYLINE_2D, POLYLINE_3D)
+                  obj->tio.entity->tio.POLYLINE_3D->extrusion.z = 1.0;
+                }
+            }
+          else if (pair->code == 70 && dwg->header.from_version < R_13b1
+                   && obj->fixedtype == DWG_TYPE_VERTEX_2D
+                   && (pair->value.i & (32 | 64 | 128)))
+            {
+              const int vflag = pair->value.i;
+              if ((vflag & (64 | 128)) == (64 | 128))
+                {
+                  UPGRADE_ENTITY (VERTEX_2D, VERTEX_PFACE)
+                }
+              else if (vflag & 128)
+                {
+                  Dwg_Entity_VERTEX_PFACE_FACE *o;
+                  UPGRADE_ENTITY (VERTEX_2D, VERTEX_PFACE_FACE)
+                  // the indices follow, over the point
+                  o = obj->tio.entity->tio.VERTEX_PFACE_FACE;
+                  memset (o->vertind, 0, sizeof (o->vertind));
+                }
+              else if (vflag & 64)
+                {
+                  UPGRADE_ENTITY (VERTEX_2D, VERTEX_MESH)
+                }
+              else
+                {
+                  UPGRADE_ENTITY (VERTEX_2D, VERTEX_3D)
+                }
+            }
           if (ctrl_id && pair->code == 70)
             {
               BITCODE_B bit;
@@ -17987,7 +18863,8 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               // subclasses is far better and more reliable), use it here to
               // upgrade the generic DIMENSION_ANG2LN (the biggest DIMENSION
               // struct, used as a placeholder until now) to its real subtype.
-              if (dat->version <= R_12
+              // Also when such a DXF is written as r13 or later.
+              if ((dat->version <= R_12 || dwg->header.from_version <= R_12)
                   && obj->fixedtype == DWG_TYPE_DIMENSION_ANG2LN)
                 switch (o->flag & 31)
                   {
@@ -18043,7 +18920,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               if (pair->code == 420 && strEQc (name, "LAYER"))
                 fname = "color";
               else if (pair->code == 421 && strEQc (name, "LIGHT"))
-                fname = "color";
+                fname = "light_color";
               else if (pair->code == 421
                        && (strEQc (name, "VPORT") || strEQc (name, "VIEWPORT")
                            || strEQc (name, "VIEW")))
@@ -18159,11 +19036,19 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
           // fall through
         default:
         object_default:
-          if (pair->code != 280 && strEQc (name, "XRECORD")
+          if (obj->fixedtype == DWG_TYPE_XRECORD
               && strEQc (subclass, "AcDbXrecord"))
-            pair = add_xdata (dat, obj, pair);
-          else if (pair->code >= 1000 && pair->code < 1999
-                   && !dxf_is_field_code1000 (obj, pair->code))
+            {
+              if (pair->code != 280 || xrecord_has_cloning
+                  || obj->tio.object->tio.XRECORD->num_xdata)
+                {
+                  pair = add_xdata (dat, obj, pair);
+                  break;
+                }
+              xrecord_has_cloning = true;
+            }
+          if (pair->code >= 1000 && pair->code < 1999
+              && !dxf_is_field_code1000 (obj, pair->code))
             add_eed (obj, obj->name, pair);
           else if (pair->code == 91
                    && obj->fixedtype == DWG_TYPE_SECTION_SETTINGS
@@ -18635,7 +19520,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               if (pair->code == 210 || pair->code == 220 || pair->code == 230)
                 break; // ignore extrusion in the dwg (planar only)
               if (add_HELIX_SPLINE (obj->tio.entity->tio.HELIX, dat, pair, &j,
-                                    &flag))
+                                    &flag, &spline_weight_idx))
                 goto next_pair;
               else
                 goto search_field;
@@ -18710,7 +19595,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               if (pair->code == 210 || pair->code == 220 || pair->code == 230)
                 break; // ignore extrusion in the dwg (planar only)
               if (add_SPLINE (obj->tio.entity->tio.SPLINE, dat, pair, &j,
-                              &flag))
+                              &flag, &spline_weight_idx))
                 goto next_pair;
               else
                 goto search_field;
@@ -19026,6 +19911,15 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                              "history_node", "color", pair->value.u,
                              pair->code);
                 }
+              else if (pair->code == 420)
+                {
+                  // a true color follows its nearest index
+                  hn->color.method = 0xc2;
+                  hn->color.rgb = 0xc2000000 | (pair->value.u & 0xffffff);
+                  LOG_TRACE ("%s.%s.%s.rgb = 0x%06x [CMC %d]\n", name,
+                             "history_node", "color", hn->color.rgb,
+                             pair->code);
+                }
               else if (pair->code == 347)
                 {
                   hn->material
@@ -19069,24 +19963,27 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                        || pair->code == 310
                        || (IS_ACSH_SWEEPLIKE (obj)
                            && (pair->code == 46 || pair->code == 47))
+                       // the ACIS of a sweep or path entity which is no
+                       // curve: its version, then the SAT
                        || (IS_ACSH_SWEEPLIKE (obj)
-                           && ACSH_SWEEPLIKE (obj)->method == 37
+                           && ACSH_HAS_ACIS (ACSH_SWEEPLIKE (obj), acsh_path)
                            && (pair->code == 1
                                || (pair->code == 70
-                                   && !ACSH_SWEEPLIKE (obj)
-                                           ->shsw_acis_version)))
+                                   && !ACSH_ACIS (ACSH_SWEEPLIKE (obj),
+                                                  acsh_path, acis_version))))
                        || (pair->code == 90 && acsh_n90++ > 0)))
             {
-              if (pair->code == 70) // the version of the ACIS (method 37)
+              if (pair->code == 70) // the version of the ACIS
                 {
-                  ACSH_SWEEPLIKE (obj)->shsw_acis_version = pair->value.i;
-                  LOG_TRACE ("%s.acis_version = %d [BS 70]\n", name,
-                             pair->value.i);
+                  ACSH_ACIS (ACSH_SWEEPLIKE (obj), acsh_path, acis_version)
+                      = pair->value.i;
+                  LOG_TRACE ("%s.%sacis_version = %d [BS 70]\n", name,
+                             acsh_path ? "path_" : "", pair->value.i);
                   goto next_pair;
                 }
               else if (pair->code == 1)
                 {
-                  pair = add_ACSH_acis (obj, dat, pair);
+                  pair = add_ACSH_acis (obj, dat, pair, acsh_path);
                   if (!pair || pair->code == 0)
                     goto end_object_loop;
                   goto start_loop;
@@ -19113,12 +20010,18 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               // size in bits (90) and the data (310) of the profiles
               if (pair->code == 92 || pair->code == 93)
                 {
+                  if (pair->code == 93)
+                    acsh_path = 1;
                   dxf_acsh_sweep_bl (obj, pair->code, pair->value.u, name);
                   goto next_pair;
                 }
               else if (pair->code == 90)
                 {
-                  dxf_acsh_sweep_size (obj, acsh_n90 - 1, pair->value.u, name);
+                  // of the sweep entity, or after the 93 of the path entity
+                  dxf_acsh_sweep_size (obj,
+                                       IS_ACSH_SWEEPLIKE (obj) ? 1 + acsh_path
+                                                               : acsh_n90 - 1,
+                                       pair->value.u, name);
                   goto next_pair;
                 }
               else
@@ -19128,7 +20031,10 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                       = dxf_read_binary_chunks (dat, &pair, 310, &len);
                   if (!data)
                     goto fail;
-                  dxf_acsh_sweep_data (obj, surf_bin++, data, len, name);
+                  dxf_acsh_sweep_data (
+                      obj, IS_ACSH_SWEEPLIKE (obj) ? acsh_path : surf_bin,
+                      data, len, name);
+                  surf_bin++;
                   if (!pair || pair->code == 0)
                     goto end_object_loop;
                   goto start_loop;
@@ -19858,10 +20764,48 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                   goto next_pair;
                 }
             }
+          else if (obj->fixedtype == DWG_TYPE_VIEWREPSOURCEMGR
+                   && pair->code == 350)
+            {
+              // the model space source comes before the count
+              Dwg_Object_VIEWREPSOURCEMGR *o
+                  = obj->tio.object->tio.VIEWREPSOURCEMGR;
+              BITCODE_H ref
+                  = dwg_add_handleref (obj->parent, 2, pair->value.u, obj);
+              if (o->has_model_space_source && !o->model_space_source_id
+                  && !o->num_inventor_source_ids)
+                {
+                  o->model_space_source_id = ref;
+                  LOG_TRACE ("%s.model_space_source_id = " FORMAT_REF
+                             " [H %d]\n",
+                             name, ARGS_REF (ref), pair->code);
+                }
+              else
+                {
+                  BITCODE_BL idx = 0;
+                  if (!o->inventor_source_ids && o->num_inventor_source_ids)
+                    o->inventor_source_ids = (BITCODE_H *)calloc (
+                        o->num_inventor_source_ids, sizeof (BITCODE_H));
+                  if (!o->inventor_source_ids)
+                    goto next_pair;
+                  while (idx < o->num_inventor_source_ids
+                         && o->inventor_source_ids[idx])
+                    idx++;
+                  if (idx < o->num_inventor_source_ids)
+                    {
+                      o->inventor_source_ids[idx] = ref;
+                      LOG_TRACE ("%s.inventor_source_ids[%u] = " FORMAT_REF
+                                 " [H* %d]\n",
+                                 name, (unsigned)idx, ARGS_REF (ref),
+                                 pair->code);
+                    }
+                }
+              goto next_pair;
+            }
           else
           search_field:
             { // search all specific fields and common fields for the DXF
-              const Dwg_DYNAPI_field *f;
+              const Dwg_DYNAPI_field *f, *only_f = NULL;
               const Dwg_DYNAPI_field *fields
                   = dwg_dynapi_entity_fields (obj->name);
               if (!pair || pair->code == 0)
@@ -19872,8 +20816,13 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                              obj->name);
                   break;
                 }
+              if (dxf_fields_in_order (obj->fixedtype))
+                only_f = dxf_next_field_in_order (fields, pair->code,
+                                                  &last_field_offset);
               for (f = &fields[0]; f->name; f++)
                 {
+                  if (only_f && f != only_f)
+                    continue;
                   LOG_INSANE ("-%s.%s [%d %s] vs %d\n", obj->name, f->name,
                               f->dxf, f->type, pair->code);
                   // VECTORs. need to be malloced, and treated specially
@@ -20161,6 +21110,52 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                             }
                           goto next_pair;
                         }
+                      // HANDLE_VECTOR BITCODE_H* (one handle per code),
+                      // counted by its num field, e.g.
+                      // SYMODELSPACEVIEWSELSET.selected_obj_ids (330)
+                      else if (only_f && strEQc (f->type, "H*")
+                               && (num_f = find_numfield (fields, f->name))
+                               && f->dxf == pair->code)
+                        {
+                          BITCODE_H *hdls = NULL;
+                          long size = get_numfield_value (_obj, num_f);
+                          if (size <= 0 || size > 0x100000)
+                            {
+                              LOG_TRACE ("Ignore empty %s.%s VECTOR [%s %d]",
+                                         name, f->name, f->type, pair->code);
+                              goto next_pair;
+                            }
+                          dwg_dynapi_entity_value (_obj, obj->name, f->name,
+                                                   &hdls, NULL);
+                          if (!hdls)
+                            {
+                              j = 0;
+                              hdls = (BITCODE_H *)xcalloc (size,
+                                                           sizeof (BITCODE_H));
+                              if (!hdls)
+                                {
+                                  dxf_free_pair (pair);
+                                  goto fail;
+                                }
+                              dwg_dynapi_entity_set_value (_obj, obj->name,
+                                                           f->name, &hdls, 0);
+                            }
+                          if (j < size)
+                            {
+                              hdls[j] = dwg_add_handleref (
+                                  dwg,
+                                  dxf_field_hdl_code (obj, name, f->name,
+                                                      pair->code),
+                                  pair->value.u, obj);
+                              LOG_TRACE ("%s.%s[%d] = " FORMAT_REF
+                                         " [%s %d]\n",
+                                         name, f->name, j, ARGS_REF (hdls[j]),
+                                         f->type, pair->code);
+                              if (++j == size)
+                                j = 0;
+                            }
+                          goto next_pair;
+                        }
                       else if (f->dxf == pair->code && strEQc (f->type, "TF")
                                && !f->is_string)
                         {
@@ -20175,6 +21170,9 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                                                          &len);
                           if (!data)
                             goto fail;
+                          // a second run of chunks replaces the first
+                          if (f->size == sizeof (void *))
+                            free (*(void **)((char *)_obj + f->offset));
                           dwg_dynapi_entity_set_value (_obj, obj->name,
                                                        f->name, &data, 0);
                           LOG_TRACE ("%s.%s = TF %u bytes [%s %d]\n", name,
@@ -20200,15 +21198,16 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                       // which 176 of the many? the one after the previous
                       // field
                       char fieldname[40];
-                      strcpy (fieldname, prev_vstyle->name);
-                      strcat (fieldname, "_int");
+                      snprintf (fieldname, sizeof (fieldname), "%s_int",
+                                prev_vstyle->name);
                       f = prev_vstyle + 1;
-                      if (strEQc (fieldname, "display_brightness_bl_int"))
+                      if (f->name
+                          && strEQc (fieldname, "display_brightness_bl_int"))
                         {
                           strcpy (fieldname, "display_brightness_int");
                           f++;
                         }
-                      if (strEQ (fieldname, f->name))
+                      if (f->name && strEQ (fieldname, f->name))
                         {
                           LOG_HANDLE ("found %s.%s:\n", name, fieldname);
                           if (strEQc (f->name, "display_shadow_type_int")
@@ -20227,8 +21226,12 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                             goto matching_pair;
                         }
                       else
-                        LOG_WARN ("%s.%s [BS 176] not found in dynapi", name,
-                                  fieldname);
+                        {
+                          // f was reset: do not search again from there
+                          LOG_WARN ("%s.%s [BS 176] not found in dynapi", name,
+                                    fieldname);
+                          goto next_pair;
+                        }
                     }
                   else if (f->dxf == pair->code // matching DXF code
                            || (strEQc (f->type, "CMC") && f->size > 8
@@ -20375,10 +21378,7 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                                && strEQc (f->type, "TIMEBLL"))
                         {
                           static BITCODE_TIMEBLL date = { 0, 0, 0 };
-                          date.value = pair->value.d;
-                          date.days = (BITCODE_BL)trunc (pair->value.d);
-                          date.ms = (BITCODE_BL)(86400000.0
-                                                 * (date.value - date.days));
+                          dxf_set_TIMEBLL (&date, pair->value.d);
                           LOG_TRACE ("%s.%s %.09f (" FORMAT_BL ", " FORMAT_BL
                                      ") [TIMEBLL %d]\n",
                                      name, f->name, date.value, date.days,
@@ -20471,6 +21471,18 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                                    || strEQc (f->type, "RC")))
                         {
                           long old = get_numfield_value (_obj, f);
+                          // the vector of a failed reader, with a reset count
+                          const Dwg_DYNAPI_field *vf
+                              = dwg_dynapi_entity_field (obj->name,
+                                                         f->name + 4);
+                          if (!old && vf && vf->is_malloc && !vf->is_string
+                              && vf->size == sizeof (void *)
+                              && *(void **)((char *)_obj + vf->offset))
+                            {
+                              LOG_ERROR ("%s.%s already allocated", obj->name,
+                                         vf->name);
+                              goto next_pair;
+                            }
                           if (old)
                             {
                               LOG_ERROR ("%s.%s already set to %ld", obj->name,
@@ -20490,6 +21502,14 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                         }
                       else if (f->is_string && pair->type == DWG_VT_STRING)
                         {
+                          // a repeated group replaces the string
+                          if (f->is_malloc && f->size == sizeof (char *))
+                            {
+                              char **oldp
+                                  = (char **)((char *)_obj + f->offset);
+                              free (*oldp);
+                              *oldp = NULL;
+                            }
                           DXF_SET_T (dwg, pair->value.s.ptr,
                                      dwg_dynapi_entity_set_value, _obj,
                                      obj->name, f->name);
@@ -21137,9 +22157,6 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
               else if (pair->code == 1 && strEQc (name, "OLE2FRAME")
                        && strEQc (pair->value.s.ptr, "OLE"))
                 ;
-              // the STYLE name, which is already defined by code 7
-              else if (pair->code == 2 && strEQc (name, "SHAPE"))
-                ;
               else if ((pair->code == 290 || pair->code == 2)
                        && ((obj->fixedtype == DWG_TYPE_REGION)
                            || (obj->fixedtype == DWG_TYPE_BODY)
@@ -21165,29 +22182,30 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
                     o->data_size = pair->value.i;
                   else if (pair->code == 95)
                     {
-                      o->dwg_version = pair->value.u >> 16;
-                      o->maint_version = pair->value.u & 0xff;
+                      o->version = pair->value.u;
+                      o->maint_version = pair->value.u >> 16;
+                      o->dwg_version = pair->value.u & 0xffff;
                     }
                   else if (pair->code == 70)
                     o->from_dxf = pair->value.i;
                   else if (pair->code == 330)
                     {
-                      ref = dwg_add_handleref (dwg, 2, pair->value.u, obj);
+                      ref = dwg_add_handleref (dwg, 4, pair->value.u, obj);
                       PUSH_HV (o, num_objids, objids, ref);
                     }
                   else if (pair->code == 340)
                     {
-                      ref = dwg_add_handleref (dwg, 3, pair->value.u, obj);
+                      ref = dwg_add_handleref (dwg, 5, pair->value.u, obj);
                       PUSH_HV (o, num_objids, objids, ref);
                     }
                   else if (pair->code == 350)
                     {
-                      ref = dwg_add_handleref (dwg, 4, pair->value.u, obj);
+                      ref = dwg_add_handleref (dwg, 2, pair->value.u, obj);
                       PUSH_HV (o, num_objids, objids, ref);
                     }
                   else if (pair->code == 360)
                     {
-                      ref = dwg_add_handleref (dwg, 5, pair->value.u, obj);
+                      ref = dwg_add_handleref (dwg, 3, pair->value.u, obj);
                       PUSH_HV (o, num_objids, objids, ref);
                     }
                 }
@@ -21337,6 +22355,38 @@ static __nonnull ((1, 3, 4)) Dxf_Pair *new_object (
     }
 
 end_object_loop:
+  // A VERTEX without 40 or 41 has the width of its POLYLINE.
+  if (obj->fixedtype == DWG_TYPE_POLYLINE_2D)
+    dxf_polyline_2d = obj->index;
+  else if (obj->fixedtype != DWG_TYPE_VERTEX_2D)
+    dxf_polyline_2d = 0;
+  else if (dxf_polyline_2d)
+    {
+      const Dwg_Entity_POLYLINE_2D *pl
+          = dwg->object[dxf_polyline_2d].tio.entity->tio.POLYLINE_2D;
+      Dwg_Entity_VERTEX_2D *v = obj->tio.entity->tio.VERTEX_2D;
+      if (!(vertex_widths & 1))
+        v->start_width = pl->start_width;
+      if (!(vertex_widths & 2))
+        v->end_width = pl->end_width;
+    }
+  // A preR13 DXF has no AcDbMInsertBlock subclass marker. There the rows
+  // or columns of an INSERT make it a MINSERT (GH #1637).
+  if (obj->fixedtype == DWG_TYPE_INSERT
+      && (obj->tio.entity->tio.INSERT->num_cols > 1
+          || obj->tio.entity->tio.INSERT->num_rows > 1))
+    {
+      Dwg_Entity_MINSERT *mins = dxf_INSERT_to_MINSERT (obj);
+      if (!mins)
+        {
+          LOG_ERROR ("Out of memory");
+          if (pair)
+            dxf_free_pair (pair);
+          goto fail;
+        }
+      UPGRADE_ENTITY (INSERT, MINSERT)
+      _obj = (void *)mins;
+    }
   if (bin_f)
     dxf_reconcile_binary_size (_obj, obj->name, bin_f, bin_len);
   if (obj->fixedtype == DWG_TYPE_SEQEND)
@@ -21487,6 +22537,7 @@ fail:
       // dropped before that. The caller's copy is consumed either way.
       if (dxfname && dxfname != obj->dxfname)
         free (dxfname);
+      dxf_drop_object_names (obj->index);
       dwg_free_object (obj);
       dwg->num_objects--;
     }
@@ -21494,6 +22545,7 @@ fail:
     free (dxfname);
   return NULL;
 }
+#  undef SUBCLASS_ONCE
 
 static int
 dxf_tables_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
@@ -21577,7 +22629,7 @@ dxf_tables_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               // A minimal DXF will have no handle values
               if (!obj->handle.value)
                 {
-                  BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                  BITCODE_RLL next_handle = dxf_next_handle (dwg);
                   // pass obj so object_map is populated for dwg_resolve_handle
                   // later
                   dwg_add_handle (&obj->handle, 0, next_handle, obj);
@@ -21752,7 +22804,7 @@ dxf_tables_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             // A minimal DXF will have no handle values, assign them then
             if (!ctrl->handle.value)
               {
-                BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                BITCODE_RLL next_handle = dxf_next_handle (dwg);
                 dwg_add_handle (&ctrl->handle, 0, next_handle, ctrl);
                 // adds header_vars->CONTROL ref
                 (void)dwg_ctrl_table (dwg, table);
@@ -21845,7 +22897,7 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               obj = &dwg->object[idx - 1];
               if (idx && !obj->handle.value)
                 {
-                  BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                  BITCODE_RLL next_handle = dxf_next_handle (dwg);
                   dwg_add_handle (&obj->handle, 0, next_handle, obj);
                   LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                              obj->handle.size, obj->handle.value);
@@ -21915,7 +22967,7 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               if (!obj->handle.value && dat->from_version < R_13b1
                   && obj->supertype == DWG_SUPERTYPE_ENTITY)
                 {
-                  BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                  BITCODE_RLL next_handle = dxf_next_handle (dwg);
                   dwg_add_handle (&obj->handle, 0, next_handle, obj);
                   LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                              obj->handle.size, obj->handle.value);
@@ -22000,6 +23052,11 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                               dwg, blkname, "BLOCK");
                           if (hdr_ref)
                             blkhdr = dwg_ref_object (dwg, hdr_ref);
+                          // an entry of the table with this name may be
+                          // another object
+                          if (blkhdr
+                              && blkhdr->fixedtype != DWG_TYPE_BLOCK_HEADER)
+                            blkhdr = NULL;
                           if (!blkhdr)
                             {
                               Dwg_Object *bctrl = dwg_get_first_object (
@@ -22007,11 +23064,12 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                               BITCODE_BL newidx, bctrl_idx;
                               Dwg_Object_BLOCK_CONTROL *_bctrl = NULL;
                               BITCODE_RSd new_r11_idx = 0;
+                              const Dwg_Object_BLOCK_HEADER *_newhdr;
                               // dwg_set_next_objhandle uses dwg_new_handseed
                               // which fails (returns 0) when HANDSEED is
                               // uninitialized during DXF import. Pre-set
                               // dwg->next_hdl so it picks the right value.
-                              dwg->next_hdl = dwg_next_handle (dwg);
+                              dwg->next_hdl = dxf_next_handle (dwg);
                               if (bctrl)
                                 {
                                   _bctrl
@@ -22020,10 +23078,12 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                                   new_r11_idx
                                       = (BITCODE_RSd)_bctrl->num_entries;
                                 }
-                              dwg_add_BLOCK_HEADER (dwg, blkname);
-                              // dwg->object may have been reallocated
+                              _newhdr = dwg_add_BLOCK_HEADER (dwg, blkname);
+                              // dwg->object may have been reallocated.
+                              // Without a new BLOCK_HEADER the last object
+                              // is this BLOCK.
                               newidx = dwg->num_objects - 1;
-                              blkhdr = &dwg->object[newidx];
+                              blkhdr = _newhdr ? &dwg->object[newidx] : NULL;
                               // Refresh object-array pointers after realloc.
                               obj = &dwg->object[idx];
                               ent = obj->tio.entity;
@@ -22031,7 +23091,7 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                               // Set r11_idx on the new BLOCK_CONTROL.entries
                               // ref so postprocessing resolves block names to
                               // the correct table index.
-                              if (_bctrl)
+                              if (_newhdr && _bctrl)
                                 {
                                   bctrl = &dwg->object[bctrl_idx];
                                   _bctrl
@@ -22189,7 +23249,7 @@ dxf_blocks_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   obj = &dwg->object[dwg->num_objects - 1];
   if (dwg->num_objects && !obj->handle.value)
     {
-      BITCODE_RLL next_handle = dwg_next_handle (dwg);
+      BITCODE_RLL next_handle = dxf_next_handle (dwg);
       dwg_add_handle (&obj->handle, 0, next_handle, obj);
       LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                  obj->handle.size, obj->handle.value);
@@ -22248,18 +23308,120 @@ add_to_BLOCK_HEADER (Dwg_Object *restrict obj,
   }
 }
 
+/* If we can encode the class. Not without its spec: only read by the
+   importer by its name. */
+static bool
+dxf_class_is_encoded (const char *name)
+{
+  if (is_class_unhandled (name))
+    return false;
+#  ifndef DEBUG_CLASSES
+  if (is_class_debugging (name))
+    return false;
+#  endif
+  return true;
+}
+
+/* The objects with nested lists in their DXF need an own importer, the
+   generic one fails on them. And the view entities have the DXF groups of
+   their geometry, but not the fields. */
+static bool
+dxf_class_has_importer (const char *name)
+{
+  return !(
+      memBEGINc (name, "ACIDVIEW") || strEQc (name, "ASSOCVIEWREPHATCHMANAGER")
+      || strEQc (name, "NOTETEMPLATEDATA") || strEQc (name, "REFERENCEDATA")
+      || strEQc (name, "SYNERGYMAPPINGS")
+      || strEQc (name, "VIEWREPMODELSPACESOURCE"));
+}
+
+/* The class of this DXF with this DXF name, of an entity (0x1f2) or an
+   object (0x1f3), or -1. */
+static int
+dxf_class_index (const Dwg_Data *restrict dwg, const char *restrict dxfname,
+                 const BITCODE_BS item_class_id)
+{
+  for (BITCODE_BL i = 0; i < dwg->num_classes; i++)
+    {
+      const Dwg_Class *klass = &dwg->dwg_class[i];
+      if (klass->dxfname && klass->item_class_id == item_class_id
+          && strEQ (klass->dxfname, dxfname))
+        return (int)i;
+    }
+  return -1;
+}
+
+/* An object or entity of a class of this DXF which we do not have, or
+   cannot encode: add it as proxy, with its DXF groups as data. Returns the
+   next pair, or NULL. */
+static Dxf_Pair *
+new_proxy (Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
+           const BITCODE_BL klass_i, const int is_entity)
+{
+  char name[80];
+  const BITCODE_BL num_objects = dwg->num_objects;
+  const struct dwg_versions *v = dwg_version_struct (dwg->header.from_version);
+  const BITCODE_BL dwg_version = v ? v->dwg_version : 0;
+  const BITCODE_BL maint_version = dwg->header.maint_version;
+  Dxf_Pair *pair;
+
+  strcpy (name, is_entity ? "PROXY_ENTITY" : "PROXY_OBJECT");
+  dxf_proxy_state = 1;
+  dxf_proxy_root = dxf_proxy_last = NULL;
+  pair = new_object (
+      name, strdup (is_entity ? "ACAD_PROXY_ENTITY" : "ACAD_PROXY_OBJECT"),
+      dat, dwg, 0, NULL);
+  dxf_proxy_state = 0;
+  if (dwg->num_objects > num_objects)
+    {
+      Dwg_Object *obj = &dwg->object[dwg->num_objects - 1];
+      int ok = 0;
+      if (!is_entity && obj->fixedtype == DWG_TYPE_PROXY_OBJECT
+          && obj->tio.object && obj->tio.object->tio.PROXY_OBJECT)
+        {
+          Dwg_Object_PROXY_OBJECT *o = obj->tio.object->tio.PROXY_OBJECT;
+          o->proxy_id = DWG_TYPE_PROXY_OBJECT;
+          o->class_id = 500 + klass_i;
+          o->dwg_version = dwg_version;
+          o->maint_version = maint_version;
+          o->version = (maint_version << 16) + dwg_version;
+          ok = 1;
+        }
+      else if (is_entity && obj->fixedtype == DWG_TYPE_PROXY_ENTITY
+               && obj->tio.entity && obj->tio.entity->tio.PROXY_ENTITY)
+        {
+          Dwg_Entity_PROXY_ENTITY *o = obj->tio.entity->tio.PROXY_ENTITY;
+          o->proxy_id = DWG_TYPE_PROXY_ENTITY;
+          o->class_id = 500 + klass_i;
+          o->dwg_version = dwg_version;
+          o->maint_version = maint_version;
+          o->version = (maint_version << 16) + dwg_version;
+          ok = 1;
+        }
+      if (ok && dwg_encode_proxy_dxf (obj, dxf_proxy_root))
+        LOG_ERROR ("Failed to add the DXF groups to the proxy of %s",
+                   dwg->dwg_class[klass_i].dxfname);
+    }
+  dwg_free_proxy_dxf (dxf_proxy_root);
+  dxf_proxy_root = dxf_proxy_last = NULL;
+  return pair;
+}
+
 static int
 dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
 {
   Dxf_Pair *pair = dxf_read_pair (dat);
   char name[80];
+  // or the generated *Model_Space, the first object
   BITCODE_RLL mspace = dwg->header_vars.BLOCK_RECORD_MSPACE
                            ? dwg->header_vars.BLOCK_RECORD_MSPACE->absolute_ref
-                           : 0x1F;
+                           : dwg->object[0].handle.value;
   BITCODE_RLL pspace = dwg->header_vars.BLOCK_RECORD_PSPACE
                            ? dwg->header_vars.BLOCK_RECORD_PSPACE->absolute_ref
                            : 0UL;
   BITCODE_H mspace_ref = dwg_model_space_ref (dwg);
+  BITCODE_H pspace_ref
+      = pspace ? dwg_add_handleref (dwg, 4, pspace, NULL) : NULL;
   if (!mspace_ref)
     {
       Dwg_Object *ms = dwg_model_space_object (dwg);
@@ -22274,9 +23436,18 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       entity_alias (name);
       // until 0 ENDSEC
       while (pair != NULL && pair->code == 0 && pair->value.s.ptr
-             && (is_dwg_entity (name) || strEQc (name, "DIMENSION")))
+             && ((is_dwg_entity (name) && dxf_class_is_encoded (name)
+                  && dxf_class_has_importer (name))
+                 || strEQc (name, "DIMENSION")
+                 || dxf_class_index (dwg, pair->value.s.ptr, 0x1f2) >= 0))
         {
-          char *dxfname = strdup (pair->value.s.ptr);
+          const int known
+              = (is_dwg_entity (name) && dxf_class_is_encoded (name)
+                 && dxf_class_has_importer (name))
+                || strEQc (name, "DIMENSION");
+          const int proxy_ci
+              = known ? -1 : dxf_class_index (dwg, pair->value.s.ptr, 0x1f2);
+          char *dxfname = known ? strdup (pair->value.s.ptr) : NULL;
           BITCODE_BL idx = dwg->num_objects;
           // LOG_HANDLE ("dxfname = strdup (%s)\n", dxfname);
           if (idx)
@@ -22284,14 +23455,19 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               Dwg_Object *obj = &dwg->object[dwg->num_objects - 1];
               if (!obj->handle.value)
                 {
-                  BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                  BITCODE_RLL next_handle = dxf_next_handle (dwg);
                   dwg_add_handle (&obj->handle, 0, next_handle, obj);
                   LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                              obj->handle.size, obj->handle.value);
                 }
             }
           dxf_free_pair (pair);
-          pair = new_object (name, dxfname, dat, dwg, 0, NULL);
+          // an entity of a class of this DXF which we do not have, or cannot
+          // encode
+          if (!known)
+            pair = new_proxy (dat, dwg, (BITCODE_BL)proxy_ci, 1);
+          else
+            pair = new_object (name, dxfname, dat, dwg, 0, NULL);
           // new_object owns dxfname now: it is obj->dxfname, or was freed
           dxfname = NULL;
           if (!pair)
@@ -22302,7 +23478,14 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                 dxf_free_pair (pair);
               if (!pair)
                 return DWG_ERR_INVALIDDWG; // EOF
-              continue; // re-check the while condition with the new 0 code
+              // re-check the while condition with the new 0 code
+              if (pair->value.s.ptr)
+                {
+                  strncpy (name, pair->value.s.ptr, 79);
+                  name[79] = '\0';
+                  entity_alias (name);
+                }
+              continue;
             }
           if (pair->code == 0 && pair->value.s.ptr)
             {
@@ -22311,7 +23494,7 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               Dwg_Object_Entity *ent = obj->tio.entity;
               if (!obj->handle.value)
                 {
-                  BITCODE_RLL next_handle = dwg_next_handle (dwg);
+                  BITCODE_RLL next_handle = dxf_next_handle (dwg);
                   dwg_add_handle (&obj->handle, 0, next_handle, obj);
                 }
               // FIXUP hack for added VX and VX_CONTROL
@@ -22349,6 +23532,12 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
                         }
                       add_to_BLOCK_HEADER (obj, ent->ownerhandle);
                     }
+                  // a pre-r13 DXF marks its paper space entities with 67,
+                  // they have no owner. Requires the target version.
+                  else if (ent->entmode == 1 && pspace_ref
+                           && dwg->header.from_version < R_13b1
+                           && dwg->header.version >= R_13b1)
+                    add_to_BLOCK_HEADER (obj, pspace_ref);
                   else
                     {
                       ent->entmode = 2;
@@ -22367,7 +23556,7 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           Dwg_Object *obj = &dwg->object[dwg->num_objects - 1];
           if (!obj->handle.value)
             {
-              BITCODE_RLL next_handle = dwg_next_handle (dwg);
+              BITCODE_RLL next_handle = dxf_next_handle (dwg);
               dwg_add_handle (&obj->handle, 0, next_handle, obj);
               LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                          obj->handle.size, obj->handle.value);
@@ -22375,9 +23564,14 @@ dxf_entities_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
         }
       DXF_RETURN_ENDSEC (0)
       else LOG_WARN ("Unhandled 0 %s (%s)", name, "entities");
-      dxf_free_pair (pair);
-      pair = dxf_read_pair (dat);
-      DXF_CHECK_EOF;
+      // skip the groups of this entity
+      do
+        {
+          dxf_free_pair (pair);
+          pair = dxf_read_pair (dat);
+          DXF_CHECK_EOF;
+        }
+      while (pair->code != 0);
     }
   dxf_free_pair (pair);
   return 0;
@@ -22398,7 +23592,12 @@ dxf_objects_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           object_alias (name);
           // LAYOUTPRINTCONFIG is an entity class, but its object is in the
           // OBJECTS section
-          if (is_dwg_object (name) || strEQc (name, "LAYOUTPRINTCONFIG"))
+          // An object of a class which we cannot encode or import is kept as
+          // proxy with its DXF groups, as the object of a class we do not
+          // have.
+          if ((is_dwg_object (name) && dxf_class_is_encoded (name)
+               && dxf_class_has_importer (name))
+              || strEQc (name, "LAYOUTPRINTCONFIG"))
             {
               char *dxfname = strdup (pair->value.s.ptr);
               // LOG_HANDLE ("dxfname = strdup (%s)\n", dxfname);
@@ -22419,7 +23618,26 @@ dxf_objects_read (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             }
           else
             {
+              int ci;
               DXF_RETURN_ENDSEC (0);
+              // an object class of this DXF, which we do not have
+              ci = dxf_class_index (dwg, pair->value.s.ptr, 0x1f3);
+              if (ci >= 0)
+                {
+                  LOG_TRACE ("add %s as proxy object\n", name);
+                  dxf_free_pair (pair);
+                  pair = new_proxy (dat, dwg, (BITCODE_BL)ci, 0);
+                  if (!pair)
+                    {
+                      LOG_WARN ("Skipping failed object \"%s\", continuing\n",
+                               name);
+                      while ((pair = dxf_read_pair (dat)) && pair->code != 0)
+                        dxf_free_pair (pair);
+                      if (!pair)
+                        return DWG_ERR_INVALIDDWG;
+                    }
+                  continue;
+                }
               LOG_WARN ("Unhandled 0 %s (%s)", name, "objects");
               dxf_free_pair (pair);
               pair = dxf_read_pair (dat);
@@ -22819,6 +24037,34 @@ resolve_postponed_object_refs (Dwg_Data *restrict dwg)
     }
 }
 
+/* A DXF without HEADER refers to layers by name, which its TABLES may not
+   have. Add the missing ones, as other readers do, not to lose them. */
+static void
+dxf_add_missing_layers (Dwg_Data *restrict dwg)
+{
+  uint32_t i;
+  BITCODE_H seed = dwg->header_vars.HANDSEED;
+
+  for (i = 0; i < obj_hdls->nitems; i++)
+    {
+      const char *name = obj_hdls->items[i].name;
+      Dwg_Object_LAYER *layer;
+      if (!name || !*name || strNE (obj_hdls->items[i].field, "layer")
+          || dwg_find_tablehandle_silent (dwg, name, "LAYER"))
+        continue;
+      // the generated handles so far are higher than the scanned HANDSEED
+      if (seed)
+        seed->absolute_ref = seed->handleref.value = dwg_next_handle (dwg);
+      layer = dwg_add_LAYER (dwg, name);
+      if (!layer)
+        continue;
+      LOG_TRACE ("add missing LAYER %s\n", name);
+      layer->color.index = 7;
+      // the add API has the fixed PLACEHOLDER handle of a new document
+      layer->plotstyle = NULL;
+    }
+}
+
 // clang-format off
 #  define CHECK_DICTIONARY_HDR(name)                                          \
     if (!vars->DICTIONARY_##name)                                             \
@@ -22944,6 +24190,8 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   Dxf_Pair *pair = NULL;
   int error = 0;
   int seen_header = 0; // a repeated HEADER would overwrite its allocations
+  int prepared = 0;    // defaults for a missing HEADER, $HANDSEED
+  BITCODE_RLL ms_hdl = 0;
 
   loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
   if (!dat->chain && dat->fh)
@@ -22991,7 +24239,12 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   header_hdls = new_array_hdls (16);
   eed_hdls = new_array_hdls (16);
   obj_hdls = new_array_hdls (16);
+  // not the ones of the previous DXF
+  dxf_polyline_2d = 0;
+  appid_obj = NULL;
 
+  // the handles which the objects added by the importer may not take
+  dxf_scan_handles (dat);
   // start with the BLOCK_HEADER at objid 0
   if (!dwg->num_objects)
     {
@@ -23006,11 +24259,10 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       LOG_TRACE ("%s.name = %s [TV 2]\n", dxfname, T_STR (_obj->name));
       _obj->is_xref_ref = 1;
       obj->tio.object->is_xdic_missing = 1;
-      {
-        // a quick scan of the ASCII DXF for the real *Model_Space handle
-        BITCODE_RLL ms_hdl = dxf_scan_modelspace_handle (dat);
-        dwg_add_handle (&obj->handle, 0, ms_hdl ? ms_hdl : 0x1F, obj);
-      }
+      // the real *Model_Space handle, or one which the DXF does not use
+      ms_hdl = dxf_hdls.mspace;
+      dwg_add_handle (&obj->handle, 0,
+                      ms_hdl ? ms_hdl : dxf_free_handle (dwg, 0x1F), obj);
       LOG_TRACE ("%s.handle = (0.%d." FORMAT_HV ")\n", obj->name,
                  obj->handle.size, obj->handle.value);
       obj->tio.object->ownerhandle = dwg_add_handleref (dwg, 4, 1, NULL);
@@ -23031,6 +24283,12 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           DXF_BREAK_EOF;
           pair = dxf_expect_code (dat, pair, 2);
           DXF_BREAK_EOF;
+          if (!prepared && pair->value.s.ptr
+              && (seen_header || strNE (pair->value.s.ptr, "HEADER")))
+            {
+              prepared = 1;
+              dxf_prepare_sections (dat, dwg, seen_header, ms_hdl != 0);
+            }
           if (!pair->value.s.ptr)
             {
               LOG_ERROR ("Expected SECTION string code 2, got code %d",
@@ -23061,8 +24319,6 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             {
               dxf_free_pair (pair);
               pair = NULL;
-              if (dwg->header.from_version == R_INVALID)
-                dxf_fixup_header (dat, dwg);
               error = dxf_classes_read (dat, dwg);
               if (error > DWG_ERR_CRITICAL)
                 return error;
@@ -23072,50 +24328,12 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               BITCODE_H hdl;
               dxf_free_pair (pair);
               pair = NULL;
-              // R11/R12 DXF has no BLOCK_RECORD table. Create BLOCK_CONTROL
-              // with handle 1 before tables are read, since it is the expected
-              // ownerhandle of the model-space BLOCK_HEADER added at startup.
-              if (dwg->header.from_version <= R_12
-                  && !dwg->header_vars.BLOCK_CONTROL_OBJECT)
-                {
-                  Dwg_Object *obj;
-                  Dwg_Object_LTYPE_CONTROL *_obj = NULL;
-                  char *dxfname = strdup ((char *)"BLOCK_CONTROL");
-                  Dwg_Object_BLOCK_CONTROL *_bctrl;
-                  Dwg_Object *mspace;
-                  BITCODE_H ref;
-                  NEW_OBJECT (dwg, obj);
-                  ADD_OBJECT1 (BLOCK_CONTROL, LTYPE_CONTROL);
-                  obj->tio.object->is_xdic_missing = 1;
-                  dwg_add_handle (&obj->handle, 0, 1, obj);
-                  LOG_TRACE ("BLOCK_CONTROL.handle = (0.%d." FORMAT_HV ")\n",
-                             obj->handle.size, obj->handle.value);
-                  dwg->header_vars.BLOCK_CONTROL_OBJECT
-                      = dwg_add_handleref (dwg, 3, 1, obj);
-                  LOG_TRACE ("HEADER.BLOCK_CONTROL_OBJECT = " FORMAT_REF "\n",
-                             ARGS_REF (dwg->header_vars.BLOCK_CONTROL_OBJECT));
-                  // Register the initial *Model_Space BLOCK_HEADER (object[0])
-                  // as model_space (not in entries[] — only user blocks go
-                  // there)
-                  _bctrl = obj->tio.object->tio.BLOCK_CONTROL;
-                  mspace = &dwg->object[0];
-                  _bctrl->model_space
-                      = dwg_add_handleref (dwg, 3, mspace->handle.value, obj);
-                  dwg->header_vars.BLOCK_RECORD_MSPACE = _bctrl->model_space;
-                  LOG_TRACE ("BLOCK_CONTROL.model_space = " FORMAT_REF "\n",
-                             ARGS_REF (_bctrl->model_space));
-                  // Fix up ownerhandle of initial BLOCK_HEADER → BLOCK_CONTROL
-                  mspace->tio.object->ownerhandle
-                      = dwg_add_handleref (dwg, 4, 1, NULL);
-                }
               error = dxf_tables_read (dat, dwg);
               if (error > DWG_ERR_CRITICAL)
                 goto error;
 
               resolve_postponed_header_refs (dwg);
               resolve_postponed_eed_refs (dwg);
-              if (dwg->header.from_version == R_INVALID)
-                dxf_fixup_header (dat, dwg);
 
               // should not happen
               if (!dwg->header_vars.LTYPE_BYLAYER
@@ -23141,8 +24359,6 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
               BITCODE_H hdl;
               dxf_free_pair (pair);
               pair = NULL;
-              if (dwg->header.from_version == R_INVALID)
-                dxf_fixup_header (dat, dwg);
               error = dxf_blocks_read (dat, dwg);
               if (error > DWG_ERR_CRITICAL)
                 goto error;
@@ -23163,6 +24379,8 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
             {
               dxf_free_pair (pair);
               pair = NULL;
+              if (!seen_header && dwg->header.version >= R_13b1)
+                dxf_add_missing_layers (dwg); // of the BLOCKS
               resolve_postponed_object_refs (dwg);
               error = dxf_entities_read (dat, dwg);
               if (error > DWG_ERR_CRITICAL)
@@ -23209,6 +24427,12 @@ dwg_read_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   else if (dat->byte >= dat->size || (pair == NULL))
     error |= DWG_ERR_IOERROR;
   dxf_free_pair (pair);
+  // without HEADER complete the tables and objects for the target version
+  if (prepared && !seen_header && dwg->header.version >= R_13b1)
+    {
+      dxf_add_missing_layers (dwg);
+      dwg_complete_Document (dwg, 1);
+    }
   resolve_postponed_header_refs (dwg);
   resolve_postponed_object_refs (dwg);
   LOG_HANDLE ("Resolving pointers from ObjectRef vector:\n");

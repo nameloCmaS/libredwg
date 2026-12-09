@@ -634,6 +634,14 @@ classes_section:
       != dwg->header.section[SECTION_CLASSES_R13].size
              - ((sentinel_size * 2) + 6))
     {
+      if (dwg->header.section[SECTION_CLASSES_R13].size > dat->size - dat->byte
+          // minimal class size
+          || dwg->header.section[SECTION_CLASSES_R13].size < 8)
+        {
+          LOG_ERROR ("Invalid Classes section, skipped");
+          error |= DWG_ERR_SECTIONNOTFOUND;
+          goto handles_section;
+        }
       endpos = dwg->header.section[SECTION_CLASSES_R13].address
                + dwg->header.section[SECTION_CLASSES_R13].size - sentinel_size;
       LOG_ERROR ("Invalid size %" PRIuSIZE ", should be: " FORMAT_RL
@@ -828,7 +836,9 @@ handles_section:
           handleoff = bit_read_UMC (dat);
           // The offset from the previous address. default: obj->size, signed.
           offset = bit_read_MC (dat);
-          prevsize = num ? dwg->object[num - 1].size + 4 : 0L;
+          prevsize = num && num <= dwg->num_objects
+                         ? dwg->object[num - 1].size + 4
+                         : 0L;
 
           if (!handleoff || (offset > -4 && offset < prevsize - 8))
             {
@@ -859,7 +869,12 @@ handles_section:
                           last_offset);
               LOG_TRACE ("\n");
             }
-
+          // the object addresses are absolute: within the file
+          if (last_offset >= dat->size)
+            {
+              LOG_ERROR ("offset overflow");
+              break;
+            }
           if (dat->byte == oldpos)
             break;
 
@@ -896,6 +911,8 @@ handles_section:
       LOG_TRACE ("\nHandles page crc: %04X [RSx_BE] (%" PRIuSIZE "-%" PRIuSIZE
                  " = %u)\n",
                  crc, secpos, secpos + section_size, section_size);
+      if (last_offset >= dat->size)
+        break;
       crc2 = bit_calc_CRC (0xC0C1, dat->chain + secpos, section_size);
       if (crc != crc2)
         {
@@ -1539,9 +1556,11 @@ read_R2004_section_map (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   dwg->header.num_sections = 0;
   dwg->header.section = 0;
 
-  // decompressed data
+  // decompressed data. A compressed byte expands to at most 255 bytes
   if (dec.size > 0xff000000 || // 4Gb. max_decomp_size = 0x144400
-      sec.size > dat->size)
+      (uint64_t)dec.size
+          > 0x100 * (uint64_t)dwg->fhdr.r2004_header.comp_data_size + 0x400
+      || sec.size > dat->size)
     {
       LOG_ERROR ("Invalid r2004_header.decomp_data_size %" PRIuSIZE, dec.size);
       dwg->fhdr.r2004_header.decomp_data_size
@@ -1583,7 +1602,10 @@ read_R2004_section_map (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
     {
       error |= add_section (dwg);
       if (error > DWG_ERR_CRITICAL)
-        return error;
+        {
+          free (dec.chain);
+          return error;
+        }
 
       // only the first two fields: number, size
       bfr_read_32 (&dwg->header.section[i], &ptr, 8);
@@ -1622,7 +1644,10 @@ read_R2004_section_map (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           LOG_WARN ("Overflow section_array_size: %d >= %d (remaining: %ld)",
                     i, (int)section_array_size, (long)bytes_remaining);
           if (i > 1000)
-            return error;
+            {
+              free (dec.chain);
+              return error;
+            }
         }
 
       if (bytes_remaining >= 16
@@ -1671,7 +1696,8 @@ read_R2004_section_map (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       if (!info)
         {
           i = dwg->header.num_sections;
-          add_section (dwg);
+          if (add_section (dwg) >= DWG_ERR_CRITICAL)
+            return error | DWG_ERR_OUTOFMEM;
           LOG_WARN ("Add section_map_id [%d] %d => address 0x%" PRIx64, i,
                     section_map_id, section_map_address);
           error |= DWG_ERR_VALUEOUTOFBOUNDS;
@@ -1715,7 +1741,8 @@ read_R2004_section_map (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           if (!info || info->number != dwg->fhdr.r2004_header.section_info_id)
             {
               i = dwg->header.num_sections;
-              add_section (dwg);
+              if (add_section (dwg) >= DWG_ERR_CRITICAL)
+                return error | DWG_ERR_OUTOFMEM;
               error |= DWG_ERR_VALUEOUTOFBOUNDS;
               dwg->header.section[i].number
                   = dwg->fhdr.r2004_header.section_info_id;
@@ -1777,9 +1804,11 @@ read_R2004_section_info (Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
   BITCODE_BL i, j;
   int error;
 
-  if (decomp_data_size > 0x2f000000 && // 790Mb
-      ((uint64_t)decomp_data_size > 8 * (uint64_t)comp_data_size
-       || comp_data_size > dat->size))
+  // a compressed byte expands to at most 255 bytes
+  if ((uint64_t)decomp_data_size > 0x100 * (uint64_t)comp_data_size + 0x400
+      || (decomp_data_size > 0x2f000000 && // 790Mb
+          ((uint64_t)decomp_data_size > 8 * (uint64_t)comp_data_size
+           || comp_data_size > dat->size)))
     {
       LOG_ERROR ("Invalid r2004_header.decomp_data_size %" PRIu32,
                  decomp_data_size);
@@ -1824,10 +1853,17 @@ read_R2004_section_info (Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
     // dwg->header.section_infohdr.num_desc2,
     //            dwg->header.section_infohdr.num_desc2)
   }
-  assert (dec.byte == 20);
+  if (dec.byte != 20) // a too small decomp_data_size
+    {
+      LOG_ERROR ("Invalid section_infohdr size %" PRIuSIZE, dec.byte);
+      free (dec.chain);
+      dwg->header.section_infohdr.num_desc = 0;
+      dwg->header.section_infohdr.num_desc2 = 0;
+      return error | DWG_ERR_INVALIDDWG;
+    }
 
-  if (dwg->header.section_infohdr.num_desc
-      > 0xc0000000 / sizeof (Dwg_Section_Info))
+  // each needs 96 bytes of the data
+  if (dwg->header.section_infohdr.num_desc > (dec.size - 20) / 96)
     {
       LOG_ERROR ("Illegal num_desc");
       free (dec.chain);
@@ -1840,6 +1876,9 @@ read_R2004_section_info (Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
   if (!dwg->header.section_info)
     {
       LOG_ERROR ("Out of memory");
+      free (dec.chain);
+      dwg->header.section_infohdr.num_desc = 0;
+      dwg->header.section_infohdr.num_desc2 = 0;
       return error | DWG_ERR_OUTOFMEM;
     }
   // decomp_end = decomp + decomp_data_size + 1024;
@@ -1986,12 +2025,19 @@ read_R2004_section_info (Bit_Chain *restrict dat, Dwg_Data *restrict dwg,
 
               if (page.number < 0)
                 { // gap/unused data
+                  Dwg_Section **sections;
                   LOG_TRACE ("Page: %4" PRId32 " (-)", page.number);
-                  info->num_sections++;
-                  info->sections = (Dwg_Section **)realloc (
+                  sections = (Dwg_Section **)realloc (
                       info->sections,
-                      info->num_sections * sizeof (Dwg_Section *));
-                  info->sections[info->num_sections - 1] = NULL;
+                      (info->num_sections + 1) * sizeof (Dwg_Section *));
+                  if (!sections)
+                    {
+                      LOG_ERROR ("Out of memory");
+                      free (dec.chain);
+                      return error | DWG_ERR_OUTOFMEM;
+                    }
+                  info->sections = sections;
+                  info->sections[info->num_sections++] = NULL;
                 }
               else if (page.address < prev_address)
                 {
@@ -2697,7 +2743,9 @@ read_2004_section_handles (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           BITCODE_MC prevsize;
           if (prescan_objects != 2)
             num = dwg->num_objects;
-          prevsize = num ? dwg->object[num - 1].size + 4 : 0;
+          prevsize = num && num <= dwg->num_objects
+                         ? dwg->object[num - 1].size + 4
+                         : 0;
           oldpos = hdl_dat.byte;
           // The handle delta is stored as UMC and added modulo 2^64.
           handleoff = bit_read_UMC (&hdl_dat);
@@ -2706,7 +2754,10 @@ read_2004_section_handles (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           // on entries that parsed fine, and resyncing on them costs good
           // entries (Leader.dwg would lose all its modelspace entities).
           // Not at the end of the buffer, where the read did not advance.
-          if (!handleoff && oldpos + 1 < hdl_dat.size)
+          // And not on a plain 0, the delta of a second object with the same
+          // handle: that read did not fail, and resyncing there would take
+          // its offset as the next delta, and derail the map (GH #1642).
+          if (!handleoff && oldpos + 1 < hdl_dat.size && hdl_dat.chain[oldpos])
             {
               hdl_dat.byte = oldpos + 1;
               handleoff = bit_read_UMC (&hdl_dat);
@@ -5856,6 +5907,14 @@ dwg_decode_add_object (Dwg_Data *restrict dwg, Bit_Chain *dat,
           return realloced; // i.e. DWG_ERR_OUTOFMEM
         }
     }
+  // the rescan must not leave the objects of the prescan
+  if (prescan_objects == 2 && num >= dwg->num_objects)
+    {
+      LOG_ERROR ("Invalid object number %u, only %u objects", (unsigned)num,
+                 (unsigned)dwg->num_objects);
+      *dat = abs_dat;
+      return DWG_ERR_VALUEOUTOFBOUNDS;
+    }
   obj = &dwg->object[num];
   if (prescan_objects == 2 && !obj->parent)
     {
@@ -5870,7 +5929,8 @@ dwg_decode_add_object (Dwg_Data *restrict dwg, Bit_Chain *dat,
   if (dat->byte >= dat->size)
     {
       LOG_ERROR ("MS size overflow @%" PRIuSIZE, dat->byte);
-      dwg->num_objects--;
+      if (prescan_objects != 2)
+        dwg->num_objects--;
       *dat = abs_dat;
       return DWG_ERR_VALUEOUTOFBOUNDS;
     }
@@ -5885,8 +5945,14 @@ dwg_decode_add_object (Dwg_Data *restrict dwg, Bit_Chain *dat,
     /* This is not counted in the object size */
     obj->handlestream_size = bit_read_UMC (dat);
     LOG_INFO (", Hdlsize: " FORMAT_UMC " [UMC] ", obj->handlestream_size);
+    if (obj->handlestream_size > (BITCODE_UMC)obj->size * 8)
+      {
+        LOG_ERROR ("Invalid handlestream_size " FORMAT_UMC " > %u",
+                   obj->handlestream_size, (unsigned)obj->size * 8);
+        obj->handlestream_size = 0;
+        error |= DWG_ERR_VALUEOUTOFBOUNDS;
+      }
     obj->bitsize = obj->size * 8 - obj->handlestream_size;
-    // TODO boundscheck
   }
 
   objpos = bit_position (dat); // absolute
@@ -5902,7 +5968,8 @@ dwg_decode_add_object (Dwg_Data *restrict dwg, Bit_Chain *dat,
       LOG_TRACE ("\n");
       LOG_WARN ("Invalid object size %u > %" PRIuSIZE ". Would overflow",
                 obj->size, dat->size);
-      dwg->num_objects--;
+      if (prescan_objects != 2)
+        dwg->num_objects--;
       error |= DWG_ERR_VALUEOUTOFBOUNDS;
 #if 0
       obj->size = dat->size - 1;
@@ -6806,7 +6873,19 @@ dwg_fixup_BLOCKS_entities (Dwg_Data *restrict dwg)
               // only log changes
               if (prev_ref == 0L && next_ref == 0L)
                 {
-                  if (!ent->nolinks)
+                  // The only entity of a completed pre-r13 block has no
+                  // links. With nolinks the next handle is taken as next
+                  // entity, which may be any object added thereafter.
+                  if (dwg->header.from_version < R_13b1)
+                    {
+                      if (ent->nolinks)
+                        {
+                          LOG_TRACE ("nolinks: 0\n");
+                          ent->nolinks = 0;
+                          changes++;
+                        }
+                    }
+                  else if (!ent->nolinks)
                     {
                       LOG_TRACE ("nolinks: 1\n");
                       ent->nolinks = 1;
@@ -7414,6 +7493,57 @@ decode_r11_auxheader (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   return error;
 }
 
+// The extrusion of a preR13 entity is optional, stored only with its
+// R11OPTS bit. Without it the normal is the default 0,0,1, not the invalid
+// 0,0,0 (GH #1639).
+static void
+decode_preR13_default_extrusion (Dwg_Object *restrict obj)
+{
+  BITCODE_3BD *ext;
+  Dwg_Object_Entity *_ent = obj->tio.entity;
+  if (obj->supertype != DWG_SUPERTYPE_ENTITY || !_ent || !_ent->tio.LINE)
+    return;
+  switch (obj->fixedtype)
+    {
+#define EXTRUSION_OF(token)                                                   \
+  case DWG_TYPE_##token:                                                      \
+    ext = &_ent->tio.token->extrusion;                                        \
+    break
+      EXTRUSION_OF (TEXT);
+      EXTRUSION_OF (ATTRIB);
+      EXTRUSION_OF (ATTDEF);
+      EXTRUSION_OF (INSERT);
+      EXTRUSION_OF (POLYLINE_2D);
+      EXTRUSION_OF (POLYLINE_3D);
+      EXTRUSION_OF (ARC);
+      EXTRUSION_OF (CIRCLE);
+      EXTRUSION_OF (LINE);
+      EXTRUSION_OF (POINT);
+      EXTRUSION_OF (SOLID);
+      EXTRUSION_OF (TRACE);
+      EXTRUSION_OF (SHAPE);
+      EXTRUSION_OF (DIMENSION_ORDINATE);
+      EXTRUSION_OF (DIMENSION_LINEAR);
+      EXTRUSION_OF (DIMENSION_ALIGNED);
+      EXTRUSION_OF (DIMENSION_ANG3PT);
+      EXTRUSION_OF (DIMENSION_ANG2LN);
+      EXTRUSION_OF (DIMENSION_RADIUS);
+      EXTRUSION_OF (DIMENSION_DIAMETER);
+#undef EXTRUSION_OF
+    case DWG_TYPE__3DLINE: // a 3RD
+      {
+        BITCODE_3RD *ext3 = &_ent->tio._3DLINE->extrusion;
+        if (ext3->x == 0.0 && ext3->y == 0.0 && ext3->z == 0.0)
+          ext3->z = 1.0;
+        return;
+      }
+    default:
+      return;
+    }
+  if (ext->x == 0.0 && ext->y == 0.0 && ext->z == 0.0)
+    ext->z = 1.0;
+}
+
 // sentinel on begin and end is part of this decoding in case of R11
 // start and end addresses are without sentinel
 int
@@ -7927,6 +8057,7 @@ decode_preR13_entities (BITCODE_RL start, BITCODE_RL end,
                 }
               break;
             }
+          decode_preR13_default_extrusion (obj);
 
           assert (!dat->bit);
           PRE (R_2_20b)

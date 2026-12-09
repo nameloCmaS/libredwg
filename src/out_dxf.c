@@ -52,6 +52,11 @@
 static unsigned int cur_ver = 0;
 static char buf[255];
 static BITCODE_BL rcount1, rcount2;
+/* the entities skipped, which a pre-R13 DXF does not have */
+static unsigned preR13_skipped;
+/* A pre-R13 DXF of a r13+ drawing: only with the groups of that time */
+#define DXF_PRE_R13_FROM_LATER                                                \
+  (dat->version < R_13b1 && dat->from_version >= R_13b1)
 
 // imported
 #ifndef _DWG_API_H_
@@ -64,11 +69,8 @@ static int dxf_common_entity_handle_data (Bit_Chain *restrict dat,
                                           const Dwg_Object *restrict obj);
 static int dwg_dxf_object (Bit_Chain *restrict dat,
                            const Dwg_Object *restrict obj, int *restrict);
-static int dxf_r12_entity_ok (const Dwg_Object *restrict obj);
 static BITCODE_RLL dxf_r12_handles_init (Dwg_Data *restrict dwg);
 static int dxf_r12_in_pspace (const Dwg_Object *restrict obj);
-static void dxf_r12_mview_eed (Bit_Chain *restrict dat,
-                               const Dwg_Object *restrict obj);
 static int dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
                                        const Dwg_Object *restrict obj);
 static int dxf_3dsolid (Bit_Chain *restrict dat,
@@ -76,9 +78,11 @@ static int dxf_3dsolid (Bit_Chain *restrict dat,
                         Dwg_Entity_3DSOLID *restrict _obj);
 static int acsh_dxf_acis (Bit_Chain *restrict dat,
                           const Dwg_Object *restrict obj,
-                          const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o);
+                          const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o,
+                          const int path);
 static void acsh_acis_copy (Dwg_Entity_3DSOLID *restrict tmp,
-                            const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o);
+                            const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o,
+                            const int path);
 static void acsh_acis_free_tmp (Dwg_Entity_3DSOLID *restrict tmp);
 static void dxf_fixup_string (Bit_Chain *restrict dat,
                               const char *restrict str, const int opts,
@@ -1060,6 +1064,7 @@ dxf_print_rd (Bit_Chain *dat, BITCODE_RD value, int dxf)
     const Dwg_Data *dwg = obj->parent;                                        \
     Bit_Chain *hdl_dat = dat;                                                 \
     Bit_Chain *str_dat = dat;                                                 \
+    Dwg_PreR13_Fields saved = { NULL, 0.0, 0.0, 0, 0 };                       \
     if (obj->fixedtype != DWG_TYPE_##token)                                   \
       {                                                                       \
         LOG_ERROR ("Invalid type 0x%x, expected 0x%x %s", obj->fixedtype,     \
@@ -1100,9 +1105,14 @@ dxf_print_rd (Bit_Chain *dat, BITCODE_RD value, int dxf)
           dxf_fixup_zero_handle (obj);                                        \
         fprintf (dat->fh, "%3i\r\n" FMT_H "\r\n", 5, obj->handle.value);      \
       }                                                                       \
+    /* the optional pre-R13 fields, which a later entity has not */           \
+    if (DXF_PRE_R13_FROM_LATER)                                               \
+      dwg_preR13_entity_from_later ((Dwg_Object *)obj, dat->version, &saved); \
     error |= dxf_common_entity_handle_data (dat, obj);                        \
     error |= dwg_dxf_##token##_private (dat, hdl_dat, str_dat, obj);          \
     error |= dxf_write_eed (dat, obj->tio.object);                            \
+    if (DXF_PRE_R13_FROM_LATER)                                               \
+      dwg_preR13_entity_restore ((Dwg_Object *)obj, &saved);                  \
     return error;                                                             \
   }                                                                           \
   static int dwg_dxf_##token##_private (Bit_Chain *dat, Bit_Chain *hdl_dat,   \
@@ -1840,8 +1850,8 @@ dxf_write_eed (Bit_Chain *restrict dat, const Dwg_Object_Object *restrict obj)
               /* likewise 1071, a signed int32 */
               VALUE_RLd ((int32_t)data->u.eed_71.rl, dxf);
               break;
-            default:
-              VALUE_RC (0, dxf);
+            default: // no value: the format might be a string
+              LOG_WARN ("Unknown EED code %d skipped", data->code);
             }
         }
     }
@@ -2363,6 +2373,100 @@ dxf_print_old_name (Bit_Chain *restrict dat, const char *restrict value,
   if (!out)
     out = dxf_old_name_assign (dat, table, value);
   fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, out ? out : value);
+}
+
+/* A proxy made from a DXF (from_dxf) holds the DXF groups of its object,
+   not the DWG data of the class. Write the object back as it was, by the
+   DXF name of its class: as ACAD_PROXY_OBJECT with this data nobody could
+   read it.
+ */
+static int
+dxf_proxy_from_dxf (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  const Dwg_Data *dwg = obj->parent;
+  const bool is_entity = obj->supertype == DWG_SUPERTYPE_ENTITY;
+  const BITCODE_BL class_id
+      = is_entity ? obj->tio.entity->tio.PROXY_ENTITY->class_id
+                  : obj->tio.object->tio.PROXY_OBJECT->class_id;
+  const Dwg_Class *klass;
+  Dwg_Resbuf *rbuf, *rb;
+  BITCODE_BL vcount;
+  int error = 0;
+
+  if (class_id < 500 || class_id - 500 >= dwg->num_classes)
+    return DWG_ERR_UNHANDLEDCLASS;
+  klass = &dwg->dwg_class[class_id - 500];
+  if (!klass->dxfname || !*klass->dxfname)
+    return DWG_ERR_UNHANDLEDCLASS;
+  rbuf = dwg_decode_proxy_dxf (obj, &error);
+  if (error)
+    return DWG_ERR_UNHANDLEDCLASS;
+
+  LOG_INFO ("%s %s from the DXF proxy\n", is_entity ? "Entity" : "Object",
+            klass->dxfname);
+  fprintf (dat->fh, "  0\r\n%s\r\n", klass->dxfname);
+  if (!obj->handle.value)
+    dxf_fixup_zero_handle (obj);
+  fprintf (dat->fh, "%3i\r\n" FMT_H "\r\n", 5, obj->handle.value);
+  if (is_entity)
+    error |= dxf_common_entity_handle_data (dat, obj);
+  else
+    {
+      _XDICOBJHANDLE (3);
+      _REACTORS (4);
+      VALUE_HANDLE (obj->tio.object->ownerhandle, ownerhandle, 3, 330);
+    }
+  for (rb = rbuf; rb; rb = rb->nextrb)
+    {
+      const int dxf = rb->type;
+      switch (dwg_proxy_dxf_value_type (rb->type))
+        {
+        case DWG_VT_STRING:
+          if (rb->value.str.is_tu) // in the width it is stored in
+            {
+              VALUE_TEXT_TU (rb->value.str.u.wdata, dxf);
+            }
+          else
+            {
+              VALUE_TEXT (rb->value.str.u.data, dxf);
+            }
+          break;
+        case DWG_VT_REAL:
+          VALUE_RD (rb->value.dbl, dxf);
+          break;
+        case DWG_VT_BOOL:
+        case DWG_VT_INT8:
+          VALUE_RC (rb->value.i8, dxf);
+          break;
+        case DWG_VT_INT16:
+          VALUE_RSd (rb->value.i16, dxf);
+          break;
+        case DWG_VT_INT32:
+          VALUE_RLd (rb->value.i32, dxf);
+          break;
+        case DWG_VT_INT64:
+          VALUE_RLLd (rb->value.i64, dxf);
+          break;
+        case DWG_VT_POINT3D:
+          VALUE_RD (rb->value.pt[0], dxf);
+          VALUE_RD (rb->value.pt[1], dxf + 10);
+          VALUE_RD (rb->value.pt[2], dxf + 20);
+          break;
+        case DWG_VT_BINARY:
+          VALUE_BINARY (rb->value.str.u.data, rb->value.str.size, dxf);
+          break;
+        case DWG_VT_HANDLE:
+        case DWG_VT_OBJECTID:
+          fprintf (dat->fh, "%3i\r\n" FMT_H "\r\n", dxf, rb->value.absref);
+          break;
+        case DWG_VT_INVALID:
+        default:
+          break;
+        }
+    }
+  dwg_free_proxy_dxf (rbuf);
+  error |= dxf_write_eed (dat, obj->tio.object);
+  return error;
 }
 
 // r2000+ converts STANDARD to Standard, BYLAYER to ByLayer, BYBLOCK to ByBlock
@@ -3378,18 +3482,18 @@ dxf_3dsolid (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
   return error;
 }
 
-/* The ACIS of an ACSH_SWEEP_CLASS or ACSH_EXTRUSION_CLASS with the method 37,
-   as the 3DSOLID does. */
+/* The ACIS of the sweep entity (path 0) or the path entity (path 1) of an
+   ACSH_SWEEP_CLASS or ACSH_EXTRUSION_CLASS, as the 3DSOLID does. */
 static int
 acsh_dxf_acis (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
-               const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o)
+               const Dwg_Object_ACSH_SWEEP_CLASS *restrict _o, const int path)
 {
   Dwg_Object fake = *obj;
   Dwg_Object_Entity ent;
   Dwg_Entity_3DSOLID tmp;
   int error;
 
-  acsh_acis_copy (&tmp, _o);
+  acsh_acis_copy (&tmp, _o, path);
   memset (&ent, 0, sizeof (ent));
   ent.tio._3DSOLID = (Dwg_Entity__3DSOLID *)&tmp;
   fake.supertype = DWG_SUPERTYPE_ENTITY;
@@ -4004,9 +4108,6 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
       LOG_TRACE ("Skip %s %u in r12 DXF\n", obj->name, obj->index);
       return 0;
     }
-  if (dat->version < R_13b1 && dat->from_version >= R_13b1
-      && !dxf_r12_entity_ok (obj))
-    return dxf_r12_downconvert_entity (dat, obj);
   if (dat->version < R_13b1
       || (dat->from_version < R_13b1
           && obj->supertype == DWG_SUPERTYPE_ENTITY))
@@ -4023,6 +4124,27 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
         type = DWG_TYPE_UNKNOWN_ENT;
       if (obj->fixedtype == DWG_TYPE_UNKNOWN_OBJ)
         type = DWG_TYPE_UNKNOWN_OBJ;
+    }
+  // A pre-R13 DXF has only the entities of that time. The MTEXT was
+  // converted to TEXT by downconvert_MTEXT().
+  if (dat->version < R_13b1 && dat->from_version >= R_13b1
+      && obj->supertype == DWG_SUPERTYPE_ENTITY
+      && fixedtype_to_r11_type (obj->fixedtype) == DWG_TYPE_UNKNOWN_r11)
+    {
+      switch (obj->fixedtype)
+        {
+        case DWG_TYPE_ELLIPSE:
+        case DWG_TYPE_SPLINE:
+        case DWG_TYPE_LEADER:
+          return dxf_r12_downconvert_entity (dat, obj);
+        case DWG_TYPE_MTEXT:
+          break;
+        default:
+          LOG_INFO ("Skip %s " FORMAT_HV ", not in a pre-R13 DXF\n", obj->name,
+                    obj->handle.value);
+          preR13_skipped++;
+        }
+      return 0;
     }
 
   switch (type)
@@ -4145,10 +4267,7 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
       if (dat->version < R_13b1 && dat->from_version >= R_13b1
           && dxf_entity_in_pspace (obj) && !dxf_r12_in_pspace (obj))
         return 0;
-      error = dwg_dxf_VIEWPORT (dat, obj);
-      if (dat->version < R_13b1 && dat->from_version >= R_13b1)
-        dxf_r12_mview_eed (dat, obj);
-      return error;
+      return dwg_dxf_VIEWPORT (dat, obj);
     case DWG_TYPE_ELLIPSE:
       return dwg_dxf_ELLIPSE (dat, obj);
     case DWG_TYPE_SPLINE:
@@ -4232,14 +4351,19 @@ decl_dxf_process_INSERT (ACIDBLOCKREFERENCE)
     case DWG_TYPE_PLACEHOLDER:
       return minimal ? 0 : dwg_dxf_PLACEHOLDER (dat, obj);
     case DWG_TYPE_PROXY_ENTITY:
+      // from a DXF (70 1): the original entity
+      if (obj->tio.entity->tio.PROXY_ENTITY->from_dxf
+          && !dxf_proxy_from_dxf (dat, obj))
+        return 0;
       // avoid unused warnings
       error |= dwg_dxf_PROXY_ENTITY (dat, obj);
       return DWG_ERR_UNHANDLEDCLASS;
     case DWG_TYPE_PROXY_OBJECT:
       // The data of a proxy from a DXF (70 1) is in the DXF format, which
-      // ODA tries to parse as DXF: "premature end of file".
+      // ODA tries to parse as DXF: "premature end of file". Write the
+      // original object instead.
       if (obj->tio.object->tio.PROXY_OBJECT->from_dxf)
-        return DWG_ERR_UNHANDLEDCLASS;
+        return dxf_proxy_from_dxf (dat, obj);
       return dwg_dxf_PROXY_OBJECT (dat, obj);
     case DWG_TYPE_OLEFRAME:
       return minimal ? 0 : dwg_dxf_OLEFRAME (dat, obj);
@@ -4394,58 +4518,6 @@ dxf_common_entity_handle_data (Bit_Chain *restrict dat,
 
 #  ifndef DWG_PLUGIN_SPEC
 
-/* r12 (pre-r13) DXF of an r13+ drawing. AutoCAD rejects the whole file on
-   the first entity r12 does not have ("Undefined group code 10 for
-   object"). AutoCAD itself saves them exploded. Here, approximately: MTEXT
-   as one TEXT per line, ELLIPSE, SPLINE and LEADER as 3D polylines. The
-   other newer entities (HATCH, 3DSOLID, REGION, RAY, XLINE, MLINE, IMAGE,
-   WIPEOUT, TOLERANCE, MLEADER, TABLE, proxies...) are left out. */
-static int
-dxf_r12_entity_ok (const Dwg_Object *restrict obj)
-{
-  switch (obj->fixedtype)
-    {
-    case DWG_TYPE_LINE:
-    case DWG_TYPE_POINT:
-    case DWG_TYPE_CIRCLE:
-    case DWG_TYPE_ARC:
-    case DWG_TYPE_TRACE:
-    case DWG_TYPE_SOLID:
-    case DWG_TYPE_TEXT:
-    case DWG_TYPE_SHAPE:
-    case DWG_TYPE_BLOCK:
-    case DWG_TYPE_ENDBLK:
-    case DWG_TYPE_INSERT:
-    case DWG_TYPE_MINSERT:
-    case DWG_TYPE_ATTDEF:
-    case DWG_TYPE_ATTRIB:
-    case DWG_TYPE_POLYLINE_2D:
-    case DWG_TYPE_POLYLINE_3D:
-    case DWG_TYPE_POLYLINE_PFACE:
-    case DWG_TYPE_POLYLINE_MESH:
-    case DWG_TYPE_VERTEX_2D:
-    case DWG_TYPE_VERTEX_3D:
-    case DWG_TYPE_VERTEX_MESH:
-    case DWG_TYPE_VERTEX_PFACE:
-    case DWG_TYPE_VERTEX_PFACE_FACE:
-    case DWG_TYPE_SEQEND:
-    case DWG_TYPE__3DFACE:
-    case DWG_TYPE_VIEWPORT:
-    case DWG_TYPE_DIMENSION_ORDINATE:
-    case DWG_TYPE_DIMENSION_LINEAR:
-    case DWG_TYPE_DIMENSION_ALIGNED:
-    case DWG_TYPE_DIMENSION_ANG3PT:
-    case DWG_TYPE_DIMENSION_ANG2LN:
-    case DWG_TYPE_DIMENSION_RADIUS:
-    case DWG_TYPE_DIMENSION_DIAMETER:
-    case DWG_TYPE_LWPOLYLINE: // converted to POLYLINE_2D before
-    case DWG_TYPE_JUMP:
-      return 1;
-    default:
-      return 0;
-    }
-}
-
 /* r12 from r13+ is written with $HANDLING 1, and then AutoCAD needs a handle
    on every entity ("No database handle specified for object"). The records
    down-converted here get new handles above all existing ones, and
@@ -4458,16 +4530,6 @@ dxf_r12_bound (const Dwg_Object *restrict obj)
 {
   switch (obj->fixedtype)
     {
-    case DWG_TYPE_MTEXT:
-      {
-        const Dwg_Entity_MTEXT *m = obj->tio.entity->tio.MTEXT;
-        size_t len;
-        if (!m->text)
-          return 0;
-        len = m->text->len;
-        // at most one line per 2 chars (\P), plus the wrapped parts
-        return (BITCODE_RLL)(len / 2 + len / 125 + 2);
-      }
     case DWG_TYPE_ELLIPSE:
       return 66 + 2;
     case DWG_TYPE_SPLINE:
@@ -4670,209 +4732,14 @@ dxf_r12_LEADER (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
   return 0;
 }
 
-/* Splits the MTEXT at \P (and LF) into plain-text lines. Returns the
-   number of lines; *lines is malloc'ed, as each line. */
-static unsigned
-dxf_r12_mtext_lines (const char *restrict text, char ***restrict lines)
-{
-  unsigned num = 0;
-  size_t len = strlen (text), i, start = 0;
-  char *seg;
-  *lines = NULL;
-  for (i = 0; i <= len; i++)
-    {
-      int split = 0, skip = 0;
-      if (i == len)
-        split = 1;
-      else if (text[i] == '\\' && i + 1 < len && text[i + 1] == '\\')
-        {
-          i++; // an escaped backslash
-          continue;
-        }
-      else if (text[i] == '\\' && i + 1 < len && text[i + 1] == 'P')
-        split = 1, skip = 1;
-      else if (text[i] == '\n')
-        split = 1;
-      if (split)
-        {
-          char **tmp = (char **)realloc (*lines, (num + 1) * sizeof (char *));
-          if (!tmp)
-            return num;
-          *lines = tmp;
-          seg = (char *)malloc (i - start + 1);
-          if (!seg)
-            return num;
-          memcpy (seg, &text[start], i - start);
-          seg[i - start] = '\0';
-          (*lines)[num] = dwg_strip_mtext (seg);
-          free (seg);
-          if (!(*lines)[num])
-            return num;
-          num++;
-          // a TEXT holds at most 255 chars, and its text cannot be
-          // continued in 3. Wrap at a space.
-          // AutoCAD wraps at the MTEXT width instead: not done.
-          while (strlen ((*lines)[num - 1]) > 250)
-            {
-              char *l = (*lines)[num - 1], *rest;
-              size_t cut = 250;
-              while (cut > 125 && l[cut] != ' ')
-                cut--;
-              if (l[cut] != ' ')
-                { // no space: cut before a UTF-8 lead byte
-                  cut = 250;
-                  while (cut > 0 && ((unsigned char)l[cut] & 0xC0) == 0x80)
-                    cut--;
-                }
-              rest = strdup (&l[l[cut] == ' ' ? cut + 1 : cut]);
-              tmp = (char **)realloc (*lines, (num + 1) * sizeof (char *));
-              if (!rest || !tmp)
-                {
-                  free (rest);
-                  if (tmp)
-                    *lines = tmp;
-                  return num;
-                }
-              *lines = tmp;
-              l[cut] = '\0';
-              (*lines)[num++] = rest;
-            }
-          i += skip;
-          start = i + 1;
-        }
-    }
-  return num;
-}
-
-static int
-dxf_r12_MTEXT (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
-{
-  const Dwg_Data *dwg = obj->parent;
-  const Dwg_Entity_MTEXT *_obj = obj->tio.entity->tio.MTEXT;
-  char *text, **lines = NULL;
-  unsigned num, i;
-  double xx = _obj->x_axis_dir.x, xy = _obj->x_axis_dir.y, len, h, spacing,
-         top, rot;
-  int att = _obj->attachment, col, row;
-  const Dwg_Object *style
-      = _obj->style ? dwg_ref_object ((Dwg_Data *)dwg, _obj->style) : NULL;
-
-  if (!_obj->text)
-    return 0;
-  text = bit_T_to_utf8 (_obj->text);
-  if (!text)
-    return DWG_ERR_OUTOFMEM;
-  num = dxf_r12_mtext_lines (text, &lines);
-  bit_free_T_utf8 (text, _obj->text);
-  len = sqrt (xx * xx + xy * xy);
-  if (len < 1e-12)
-    {
-      xx = 1.0;
-      xy = 0.0;
-      len = 1.0;
-    }
-  xx /= len;
-  xy /= len;
-  rot = atan2 (xy, xx) * 180.0 / M_PI;
-  h = _obj->text_height > 0.0 ? _obj->text_height : 1.0;
-  // AutoCAD's default line spacing is 5/3 of the text height
-  spacing = h * 5.0 / 3.0
-            * (_obj->linespace_factor > 0.0 ? _obj->linespace_factor : 1.0);
-  if (att < 1 || att > 9)
-    att = 1;
-  col = (att - 1) % 3;
-  row = (att - 1) / 3;
-  // the offset of the first baseline below the insertion point
-  top = h - (h + (num ? num - 1 : 0) * spacing) * row / 2.0;
-  for (i = 0; i < num; i++)
-    {
-      const double off = top + i * spacing;
-      // y axis = (-xy, xx)
-      const double px = _obj->ins_pt.x + xy * off;
-      const double py = _obj->ins_pt.y - xx * off;
-      if (lines[i] && *lines[i])
-        {
-          dxf_r12_record (dat, obj, "TEXT");
-          dxf_r12_point (dat, px, py, _obj->ins_pt.z, 10);
-          VALUE_RD (h, 40);
-          VALUE_TEXT_U8 (lines[i], 1);
-          if (fabs (rot) > 1e-9)
-            VALUE_RD (rot, 50);
-          if (style && style->fixedtype == DWG_TYPE_STYLE)
-            dxf_cvt_tablerecord (dat, style,
-                                 style->tio.object->tio.STYLE->name, 7);
-          if (col)
-            {
-              VALUE_RS (col, 72);
-              dxf_r12_point (dat, px, py, _obj->ins_pt.z, 11);
-            }
-        }
-      free (lines[i]);
-    }
-  free (lines);
-  return 0;
-}
-
-/* r12 VIEWPORTs carry their view in the ACAD "MVIEW" xdata, as AutoCAD
-   writes it (the r12 DXF reference): version 16, target, direction, twist,
-   height, center, lens, clips, view mode, circle zoom, fast zoom, UCS icon,
-   snap, grid, snap style, isopair, snap angle, base and spacing, grid
-   spacing, hide in plot, then the frozen layers. */
-static void
-dxf_r12_mview_eed (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
-{
-  Dwg_Data *dwg = obj->parent;
-  const Dwg_Entity_VIEWPORT *_obj = obj->tio.entity->tio.VIEWPORT;
-  const BITCODE_BL f = _obj->status_flag;
-  BITCODE_BL i;
-  fprintf (dat->fh, "1001\r\nACAD\r\n1000\r\nMVIEW\r\n1002\r\n{\r\n");
-  VALUE_RS (16, 1070);
-  dxf_r12_point (dat, _obj->view_target.x, _obj->view_target.y,
-                 _obj->view_target.z, 1010);
-  dxf_r12_point (dat, _obj->VIEWDIR.x, _obj->VIEWDIR.y, _obj->VIEWDIR.z, 1010);
-  VALUE_RD (_obj->VIEWTWIST, 1040);
-  VALUE_RD (_obj->VIEWSIZE, 1040);
-  VALUE_RD (_obj->VIEWCTR.x, 1040);
-  VALUE_RD (_obj->VIEWCTR.y, 1040);
-  VALUE_RD (_obj->LENSLENGTH, 1040);
-  VALUE_RD (_obj->FRONTZ, 1040);
-  VALUE_RD (_obj->BACKZ, 1040);
-  VALUE_RS (f & 0x1f, 1070); // view mode
-  VALUE_RS (_obj->circle_zoom, 1070);
-  VALUE_RS (1, 1070);                                   // fast zoom, always on
-  VALUE_RS ((f >> 5) & 3, 1070);                        // UCS icon
-  VALUE_RS (f & 0x100 ? 1 : 0, 1070);                   // snap
-  VALUE_RS (f & 0x200 ? 1 : 0, 1070);                   // grid
-  VALUE_RS (f & 0x400 ? 1 : 0, 1070);                   // snap style
-  VALUE_RS (f & 0x1000 ? 1 : f & 0x2000 ? 2 : 0, 1070); // isopair
-  VALUE_RD (_obj->SNAPANG, 1040);
-  VALUE_RD (_obj->SNAPBASE.x, 1040);
-  VALUE_RD (_obj->SNAPBASE.y, 1040);
-  VALUE_RD (_obj->SNAPUNIT.x, 1040);
-  VALUE_RD (_obj->SNAPUNIT.y, 1040);
-  VALUE_RD (_obj->GRIDUNIT.x, 1040);
-  VALUE_RD (_obj->GRIDUNIT.y, 1040);
-  VALUE_RS (f & 0x800 ? 1 : 0, 1070); // hidden in plot
-  fprintf (dat->fh, "1002\r\n{\r\n");
-  for (i = 0; _obj->frozen_layers && i < _obj->num_frozen_layers; i++)
-    {
-      Dwg_Object *lay = _obj->frozen_layers[i]
-                            ? dwg_ref_object (dwg, _obj->frozen_layers[i])
-                            : NULL;
-      if (lay && lay->fixedtype == DWG_TYPE_LAYER)
-        dxf_cvt_tablerecord (dat, lay, lay->tio.object->tio.LAYER->name, 1003);
-    }
-  fprintf (dat->fh, "1002\r\n}\r\n1002\r\n}\r\n");
-}
-
+/* AutoCAD rejects a r12 DXF on the first entity r12 does not have, and
+   saves them exploded. Here ELLIPSE, SPLINE and LEADER as 3D polylines. */
 static int
 dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
                             const Dwg_Object *restrict obj)
 {
   switch (obj->fixedtype)
     {
-    case DWG_TYPE_MTEXT:
-      return dxf_r12_MTEXT (dat, obj);
     case DWG_TYPE_ELLIPSE:
       return dxf_r12_ELLIPSE (dat, obj);
     case DWG_TYPE_SPLINE:
@@ -4880,8 +4747,6 @@ dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
     case DWG_TYPE_LEADER:
       return dxf_r12_LEADER (dat, obj);
     default:
-      LOG_WARN ("r12: %s " FORMAT_HV " left out", obj->name,
-                obj->handle.value);
       return 0;
     }
 }
@@ -5663,6 +5528,14 @@ dxf_blocks_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           // skip *MODEL_SPACE before r11
           if (dat->version < R_11 && obj == mspace)
             ;
+          // and the other layouts before r13
+          else if (DXF_PRE_R13_FROM_LATER
+                   && dwg_is_other_layout_block (obj, pspace))
+            {
+              LOG_INFO ("Skip the layout block " FORMAT_HV
+                        ", not in a pre-R13 DXF\n",
+                        obj->handle.value);
+            }
           else
             {
               /* dxf_block_write() may advance the index to the last written
@@ -6046,7 +5919,8 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   if (error)
     return error;
   // the pre-R13 and the R2004+ output walk BLOCK_HEADER.entities, and
-  // pre-R13 has no LWPOLYLINE
+  // pre-R13 has no LWPOLYLINE and MTEXT
+  preR13_skipped = 0;
   if (dat->from_version >= R_13b1
       && (dat->version < R_13b1
           || (dat->version >= R_2004 && dat->from_version <= R_2000)))
@@ -6054,6 +5928,8 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       error = fill_owned_entities (dwg);
       if (error < DWG_ERR_CRITICAL && dat->version < R_13b1)
         error = downconvert_LWPOLYLINE (dwg);
+      if (error < DWG_ERR_CRITICAL && dat->version < R_13b1)
+        error = downconvert_MTEXT (dwg);
       if (error >= DWG_ERR_CRITICAL)
         return error;
     }
@@ -6094,7 +5970,7 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   if (!minimal || repeat_blocks)
     {
       // if downgraded to r13, but we still have classes, keep the
-      // classes. Never for r12 and older: there is no CLASSES section.
+      // classes. No CLASSES before r13.
       if (dat->version >= R_13b1
           && ((dat->from_version >= R_13b1 && dwg->num_classes)
               || dat->version >= R_2000))
@@ -6133,6 +6009,9 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       }
     }
   RECORD (EOF);
+  if (preR13_skipped)
+    LOG_WARN ("%u entities skipped, which a pre-R13 DXF does not have",
+              preR13_skipped);
   dxf_old_names_free ();
   dwg->header_vars.HANDLING = old_handling;
   if (dwg->header_vars.HANDSEED)

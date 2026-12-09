@@ -77,11 +77,12 @@ num_objects (void *vents)
   return i;
 }
 
-/* DXF has no REPEAT/ENDREP. They are written as one arrayed INSERT. */
+/* DXF has no REPEAT/ENDREP. They are written as one arrayed INSERT, which
+   is imported as MINSERT. */
 static void
 test_repeat_array (Dwg_Object_Ref *restrict mspace_ref)
 {
-  Dwg_Entity_INSERT **ins = dwg_getall_INSERT (mspace_ref);
+  Dwg_Entity_MINSERT **ins = dwg_getall_MINSERT (mspace_ref);
   if (!ins || !ins[0] || ins[1])
     fail ("found no single arrayed INSERT for REPEAT");
   else if (ins[0]->num_cols == 2 && ins[0]->num_rows == 3
@@ -837,8 +838,7 @@ test_add (const Dwg_Object_Type type, const char *restrict file,
     strcat (dwgfile, ".dxf");
   else
     strcat (dwgfile, ".dwg");
-  if (!stat (dwgfile, &attrib))
-    unlink (dwgfile);
+  unlink (dwgfile); // may not exist
   if (as_dxf)
     {
 #ifndef DISABLE_DXF
@@ -1259,6 +1259,246 @@ test_preR13_dxf_blocks_to_r2000 (void)
   return numfailed ();
 }
 
+/* Import the DXF string, write it as DWG of the version and read that back
+   into dwg2. Returns the error. */
+static int
+dxf_as_dwg (const char *name, const char *dxf, const size_t len,
+            const Dwg_Version_Type version, Dwg_Data *dwg2)
+{
+  char dxffile[80], dwgfile[80];
+  Dwg_Data dwg = { 0 };
+  FILE *fp;
+  int error;
+
+  snprintf (dxffile, sizeof (dxffile), "%s.dxf", name);
+  snprintf (dwgfile, sizeof (dwgfile), "%s.dwg", name);
+  fp = fopen (dxffile, "wb");
+  if (!fp)
+    {
+      fail ("%s: cannot create input", name);
+      return DWG_ERR_IOERROR;
+    }
+  fwrite (dxf, 1, len, fp);
+  fclose (fp);
+  dwg.header.version = version;
+  error = dxf_read_file (dxffile, &dwg);
+  unlink (dxffile);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("%s: dxf_read_file 0x%x", name, error);
+      dwg_free (&dwg);
+      return error;
+    }
+  dwg.header.version = version;
+  error = dwg_write_file (dwgfile, &dwg);
+  dwg_free (&dwg);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("%s: dwg_write_file 0x%x", name, error);
+      unlink (dwgfile);
+      return error;
+    }
+  error = dwg_read_file (dwgfile, dwg2);
+  unlink (dwgfile);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("%s: dwg_read_file 0x%x", name, error);
+      dwg_free (dwg2);
+    }
+  return error;
+}
+
+#  define PRER13_EXTRUSION_DXF(ext)                                             \
+  "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  0\nENDSEC\n"      \
+  "  0\nSECTION\n  2\nBLOCKS\n"                                              \
+  "  0\nBLOCK\n  8\n0\n  2\nBLK\n 70\n     0\n 10\n0.0\n 20\n0.0\n"           \
+  " 30\n0.0\n  3\nBLK\n"                                                     \
+  "  0\nLINE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n1.0\n 21\n1.0\n"    \
+  " 31\n0.0\n"                                                               \
+  "  0\nENDBLK\n  8\n0\n  0\nENDSEC\n"                                       \
+  "  0\nSECTION\n  2\nENTITIES\n"                                            \
+  "  0\nARC\n  8\n0\n 10\n-50.0\n 20\n0.0\n 30\n2.0\n 40\n5.0\n 50\n0.0\n"   \
+  " 51\n90.0\n" ext                                                          \
+  "  0\nCIRCLE\n  8\n0\n 10\n-50.0\n 20\n0.0\n 30\n0.0\n 40\n5.0\n" ext      \
+  "  0\nTEXT\n  8\n0\n 10\n-50.0\n 20\n0.0\n 30\n0.0\n 40\n1.0\n  1\nO\n"    \
+  ext                                                                        \
+  "  0\nLINE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n1.0\n 21\n1.0\n"    \
+  " 31\n0.0\n" ext                                                           \
+  "  0\nPOINT\n  8\n0\n 10\n2.0\n 20\n2.0\n 30\n0.0\n" ext                   \
+  "  0\nSOLID\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n1.0\n 21\n0.0\n"   \
+  " 31\n0.0\n 12\n0.0\n 22\n1.0\n 32\n0.0\n 13\n1.0\n 23\n1.0\n 33\n0.0\n"   \
+  ext                                                                        \
+  "  0\nTRACE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n1.0\n 21\n0.0\n"   \
+  " 31\n0.0\n 12\n0.0\n 22\n1.0\n 32\n0.0\n 13\n1.0\n 23\n1.0\n 33\n0.0\n"   \
+  ext                                                                        \
+  "  0\nINSERT\n  8\n0\n  2\nBLK\n 10\n5.0\n 20\n5.0\n 30\n0.0\n" ext        \
+  "  0\nPOLYLINE\n  8\n0\n 66\n     1\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"       \
+  " 70\n     0\n" ext                                                        \
+  "  0\nVERTEX\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"                      \
+  "  0\nVERTEX\n  8\n0\n 10\n1.0\n 20\n2.0\n 30\n0.0\n"                      \
+  "  0\nSEQEND\n  8\n0\n"                                                    \
+  "  0\nENDSEC\n  0\nEOF\n"
+
+/* Check the extrusion of the 9 entities of PRER13_EXTRUSION_DXF. The LINE
+   in the block has the default. */
+static void
+check_preR13_extrusions (const char *name, Dwg_Data *dwg, const double z)
+{
+  const int expected = z == 1.0 ? 10 : 9;
+  int found = 0;
+  BITCODE_BL i;
+
+  for (i = 0; i < dwg->num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      BITCODE_3BD ext = { 9.0, 9.0, 9.0 };
+      if (obj->supertype != DWG_SUPERTYPE_ENTITY
+          || !dwg_dynapi_entity_value (obj->tio.entity->tio.LINE, obj->name,
+                                       "extrusion", &ext, NULL))
+        continue;
+      if (ext.x != 0.0 || ext.y != 0.0 || (ext.z != z && ext.z != 1.0))
+        fail ("%s: %s.extrusion (%g, %g, %g), expected (0, 0, %g)", name,
+              obj->name, ext.x, ext.y, ext.z, z);
+      else if (ext.z == z)
+        found++;
+    }
+  if (found != expected)
+    fail ("%s: %d entities with the extrusion z %g, expected %d", name, found,
+          z, expected);
+}
+
+/* GH #1639: the extrusion of a preR13 entity is optional. Without it the
+   entity is read with the default normal 0,0,1, not the invalid 0,0,0. */
+static int
+test_preR13_default_extrusion (void)
+{
+  static const char dxf[] = PRER13_EXTRUSION_DXF ("");
+  Dwg_Data dwg2 = { 0 };
+
+  failed = 0;
+  if (dxf_as_dwg ("preR13_default_extrusion", dxf, sizeof dxf - 1, R_12, &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  check_preR13_extrusions ("preR13_default_extrusion", &dwg2, 1.0);
+  dwg_free (&dwg2);
+  if (!numfailed ())
+    ok ("preR13_default_extrusion: the default normal is 0,0,1");
+  return numfailed ();
+}
+
+/* GH #1638: writing a preR13 DWG sets the extrusion option bit of each
+   entity with another normal than the default, and the elevation of an ARC.
+   Without the bit the normal was lost, and the entity mirrored. */
+static int
+test_preR13_extrusion_opts (void)
+{
+  static const char dxf[]
+      = PRER13_EXTRUSION_DXF ("210\n0.0\n220\n0.0\n230\n-1.0\n");
+  Dwg_Data dwg2 = { 0 };
+  BITCODE_BL i;
+
+  failed = 0;
+  if (dxf_as_dwg ("preR13_extrusion_opts", dxf, sizeof dxf - 1, R_12, &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  check_preR13_extrusions ("preR13_extrusion_opts", &dwg2, -1.0);
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg2.object[i];
+      if (obj->fixedtype == DWG_TYPE_ARC
+          && obj->tio.entity->elevation_r11 != 2.0)
+        fail ("preR13_extrusion_opts: ARC elevation %g, expected 2",
+              obj->tio.entity->elevation_r11);
+    }
+  dwg_free (&dwg2);
+  if (!numfailed ())
+    ok ("preR13_extrusion_opts: the normals are kept");
+  return numfailed ();
+}
+
+/* GH #1637: a preR13 DXF has no AcDbMInsertBlock subclass marker. The rows
+   and columns of its INSERT make it a MINSERT. A preR13 DWG has them in
+   the INSERT. */
+static int
+test_dxf_preR13_minsert (void)
+{
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nBLOCKS\n"
+        "  0\nBLOCK\n  8\n0\n  2\nBLK\n 70\n     0\n 10\n0.0\n 20\n0.0\n"
+        " 30\n0.0\n  3\nBLK\n"
+        "  0\nLINE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n10.0\n "
+        "21\n0.0\n"
+        " 31\n0.0\n"
+        "  0\nENDBLK\n  8\n0\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nINSERT\n  8\n0\n  2\nBLK\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
+        " 70\n     2\n 71\n     3\n 44\n100.0\n 45\n50.0\n"
+        "  0\nINSERT\n  8\n0\n  2\nBLK\n 10\n5.0\n 20\n5.0\n 30\n0.0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+  Dwg_Data dwg2 = { 0 };
+  int inserts = 0, minserts = 0;
+  BITCODE_BL i;
+
+  failed = 0;
+  if (dxf_as_dwg ("preR13_minsert_2000", dxf, sizeof dxf - 1, R_2000, &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg2.object[i];
+      if (obj->fixedtype == DWG_TYPE_INSERT)
+        inserts++;
+      else if (obj->fixedtype == DWG_TYPE_MINSERT)
+        {
+          Dwg_Entity_MINSERT *o = obj->tio.entity->tio.MINSERT;
+          minserts++;
+          if (o->num_cols != 2 || o->num_rows != 3 || o->col_spacing != 100.0
+              || o->row_spacing != 50.0)
+            fail ("preR13_minsert: r2000 MINSERT %u x %u, %g, %g",
+                  (unsigned)o->num_cols, (unsigned)o->num_rows, o->col_spacing,
+                  o->row_spacing);
+        }
+    }
+  dwg_free (&dwg2);
+  if (inserts != 1 || minserts != 1)
+    fail ("preR13_minsert: r2000 with %d INSERT and %d MINSERT, expected 1 "
+          "and 1",
+          inserts, minserts);
+
+  memset (&dwg2, 0, sizeof (dwg2));
+  inserts = minserts = 0;
+  if (dxf_as_dwg ("preR13_minsert_12", dxf, sizeof dxf - 1, R_12, &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg2.object[i];
+      if (obj->fixedtype == DWG_TYPE_INSERT)
+        {
+          Dwg_Entity_INSERT *o = obj->tio.entity->tio.INSERT;
+          inserts++;
+          if (o->num_cols > 1)
+            {
+              minserts++;
+              if (o->num_cols != 2 || o->num_rows != 3
+                  || o->col_spacing != 100.0 || o->row_spacing != 50.0)
+                fail ("preR13_minsert: r12 INSERT %u x %u, %g, %g",
+                      (unsigned)o->num_cols, (unsigned)o->num_rows,
+                      o->col_spacing, o->row_spacing);
+            }
+        }
+    }
+  dwg_free (&dwg2);
+  if (inserts != 2 || minserts != 1)
+    fail ("preR13_minsert: r12 with %d INSERT, %d with columns, expected 2 "
+          "and 1",
+          inserts, minserts);
+  if (!numfailed ())
+    ok ("preR13_minsert: the rows and columns are kept");
+  return numfailed ();
+}
+
 /* Pre-R13 has no LWPOLYLINE. It is written as POLYLINE with VERTEXes, at
    its position. */
 static int
@@ -1329,6 +1569,97 @@ test_lwpolyline_to_preR13 (void)
           lwpolylines, polylines, vertices, lines);
   if (!numfailed ())
     ok ("lwpolyline_preR13: LWPOLYLINE written as POLYLINE");
+  return numfailed ();
+}
+
+/* GH #1636: the groups left out of the pre-R13 DXF of a r13+ drawing must
+   stay in the pre-R13 DWG: the flag of a 3D POLYLINE was not encoded, with
+   its option bit set, and the DWG could not be decoded again. */
+static int
+test_polyline_3d_to_preR13 (void)
+{
+  const char *dwgfile = "polyline_3d_r11.dwg";
+  const dwg_point_3d pts[]
+      = { { 0.0, 0.0, 1.0 }, { 1.0, 2.0, 2.0 }, { 3.0, 1.0, 3.0 } };
+  const dwg_point_3d a = { 5.0, 5.0, 0.0 }, b = { 6.0, 7.0, 0.0 };
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Data dwg1 = { 0 }, dwg2 = { 0 };
+  Dwg_Object *mspace;
+  int error, polylines = 0, vertices = 0, lines = 0, others = 0;
+  BITCODE_BL i;
+
+  failed = 0;
+  if (!dwg)
+    {
+      fail ("polyline_3d_preR13: cannot create drawing");
+      return 1;
+    }
+  mspace = dwg_model_space_object (dwg);
+  dwg_add_POLYLINE_3D (mspace->tio.object->tio.BLOCK_HEADER, 3, pts);
+  dwg_add_LINE (mspace->tio.object->tio.BLOCK_HEADER, &a, &b);
+  /* via a r2000 DWG: the add API marks the drawing as imported, which is
+     encoded as from the same version */
+  error = dwg_write_file (dwgfile, dwg);
+  dwg_free (dwg);
+  free (dwg);
+  if (error < DWG_ERR_CRITICAL)
+    error = dwg_read_file (dwgfile, &dwg1);
+  unlink (dwgfile);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("polyline_3d_preR13: r2000 DWG 0x%x", error);
+      dwg_free (&dwg1);
+      return 1;
+    }
+  dwg1.header.version = R_11;
+  error = dwg_write_file (dwgfile, &dwg1);
+  dwg1.header.version = R_2000;
+  dwg_free (&dwg1);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("polyline_3d_preR13: dwg_write_file 0x%x", error);
+      unlink (dwgfile);
+      return 1;
+    }
+  error = dwg_read_file (dwgfile, &dwg2);
+  unlink (dwgfile);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("polyline_3d_preR13: dwg_read_file 0x%x", error);
+      dwg_free (&dwg2);
+      return 1;
+    }
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      const Dwg_Object *obj = &dwg2.object[i];
+      switch (obj->fixedtype)
+        {
+        case DWG_TYPE_POLYLINE_3D:
+          polylines++;
+          break;
+        case DWG_TYPE_VERTEX_3D:
+          vertices++;
+          break;
+        case DWG_TYPE_LINE:
+          if (obj->tio.entity->tio.LINE->end.x == 6.0
+              && obj->tio.entity->tio.LINE->end.y == 7.0)
+            lines++;
+          break;
+        case DWG_TYPE_POLYLINE_2D:
+        case DWG_TYPE_VERTEX_2D:
+          others++;
+          break;
+        default:
+          break;
+        }
+    }
+  dwg_free (&dwg2);
+  if (polylines != 1 || vertices != 3 || lines != 1 || others)
+    fail ("polyline_3d_preR13: %d 3D POLYLINE, %d 3D VERTEX, %d LINE, %d 2D, "
+          "expected 1, 3, 1, 0",
+          polylines, vertices, lines, others);
+  if (!numfailed ())
+    ok ("polyline_3d_preR13: 3D POLYLINE written with its flag");
   return numfailed ();
 }
 
@@ -1750,6 +2081,391 @@ test_lwpolyline_to_preR13_dxf (void)
   return numfailed ();
 }
 
+/* GH #1632: a DICTIONARY entry without name and without object is not
+   written to DXF. Readers pair the 3 and 350 groups: an empty name shifts
+   the names of all entries after it. */
+static int
+test_dxf_dictionary_empty_item (void)
+{
+  const int lvl = loglevel;
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Object *mspace = dwg ? dwg_model_space_object (dwg) : NULL;
+  Dwg_Object_DICTIONARY *dict;
+  Bit_Chain dat = { 0 };
+  char code[128], line[128], name[128] = "?";
+  int error, last = -1, empty = 0, first = 0, second = 0;
+  BITCODE_RLL href;
+  FILE *fh = tmpfile ();
+
+  failed = 0;
+  if (!mspace || !fh)
+    {
+      fail ("dxf_dictionary_empty_item: cannot create drawing or file");
+      return 1;
+    }
+  href = mspace->handle.value;
+  dict = dwg_add_DICTIONARY (dwg, "TEST_DICT", "FIRST", href);
+  if (!dict || !dwg_add_DICTIONARY_item (dict, "", 0)
+      || !dwg_add_DICTIONARY_item (dict, "SECOND", href)
+      || dict->numitems != 3)
+    fail ("dxf_dictionary_empty_item: cannot add the items");
+  dat.fh = fh;
+  dat.from_version = dat.version = R_2000;
+  dat.opts = dwg->opts;
+  error = dwg_write_dxf (&dat, dwg);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("dxf_dictionary_empty_item: dwg_write_dxf 0x%x", error);
+  dwg_free (dwg);
+  free (dwg);
+  rewind (fh);
+  while (fgets (code, sizeof (code), fh) && fgets (line, sizeof (line), fh))
+    {
+      const int c = atoi (code);
+      line[strcspn (line, "\r\n")] = '\0';
+      /* the object of the name before it */
+      if (last == 3 && (c == 350 || c == 360))
+        {
+          const BITCODE_RLL h = (BITCODE_RLL)strtoul (line, NULL, 16);
+          if (!*name)
+            empty++;
+          else if (!strcmp (name, "FIRST") && h == href)
+            first++;
+          else if (!strcmp (name, "SECOND") && h == href)
+            second++;
+        }
+      if (c == 3)
+        strcpy (name, line);
+      last = c;
+    }
+  fclose (fh);
+  if (empty || first != 1 || second != 1)
+    fail ("dxf_dictionary_empty_item: %d empty, %d FIRST, %d SECOND items, "
+          "expected 0, 1, 1",
+          empty, first, second);
+  if (!numfailed ())
+    ok ("dxf_dictionary_empty_item: empty item skipped");
+  return numfailed ();
+}
+
+/* GH #1636: a pre-R13 DXF has no MTEXT, ELLIPSE, ... and no CLASSES and
+   OBJECTS. The lines of a MTEXT are written as TEXT, an ELLIPSE as
+   POLYLINE, as AutoCAD does. */
+static int
+test_preR13_dxf_entities (void)
+{
+  const int lvl = loglevel;
+  const dwg_point_3d a = { 5.0, 5.0, 0.0 }, b = { 6.0, 6.0, 0.0 };
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Object *mspace = dwg ? dwg_model_space_object (dwg) : NULL;
+  Dwg_Object_BLOCK_HEADER *hdr
+      = mspace ? mspace->tio.object->tio.BLOCK_HEADER : NULL;
+  Bit_Chain dat = { 0 };
+  char code[128], line[128], section[128] = "";
+  int error, last = -1, in_text = 0, texts = 0, lines = 0, others = 0;
+  int one = 0, two = 0, sections = 0, plines = 0;
+  FILE *fh = tmpfile ();
+
+  failed = 0;
+  if (!hdr || !fh)
+    {
+      loglevel = lvl;
+      fail ("preR13_dxf_entities: cannot create drawing or file");
+      return 1;
+    }
+  dwg_add_MTEXT (hdr, &a, 10.0, "{\\fArial|b0;line \\Lone\\l}\\Pline two");
+  dwg_add_ELLIPSE (hdr, &a, 2.0, 0.5);
+  dwg_add_LINE (hdr, &a, &b);
+  dwg->header.from_version = R_2000;
+  dwg->header.version = R_12;
+  dat.fh = fh;
+  dat.from_version = R_2000;
+  dat.version = R_12;
+  dat.opts = dwg->opts;
+  error = dwg_write_dxf (&dat, dwg);
+  dwg->header.version = R_2000;
+  dwg_free (dwg);
+  free (dwg);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("preR13_dxf_entities: dwg_write_dxf 0x%x", error);
+  rewind (fh);
+  while (fgets (code, sizeof (code), fh) && fgets (line, sizeof (line), fh))
+    {
+      const int c = atoi (code);
+      line[strcspn (line, "\r\n")] = '\0';
+      if (c == 2 && last == 0)
+        {
+          /* the name of the SECTION */
+          strcpy (section, line);
+          if (!strcmp (line, "CLASSES") || !strcmp (line, "OBJECTS"))
+            sections++;
+        }
+      else if (c == 0 && !strcmp (section, "ENTITIES"))
+        {
+          in_text = !strcmp (line, "TEXT");
+          if (in_text)
+            texts++;
+          else if (!strcmp (line, "LINE"))
+            lines++;
+          else if (!strcmp (line, "POLYLINE"))
+            plines++;
+          else if (strcmp (line, "VERTEX") && strcmp (line, "SEQEND")
+                   && strcmp (line, "ENDSEC") && strcmp (line, "EOF"))
+            others++;
+        }
+      else if (c == 1 && in_text && !strcmp (line, "line one"))
+        one++;
+      else if (c == 1 && in_text && !strcmp (line, "line two"))
+        two++;
+      last = c == 0 && !strcmp (line, "SECTION") ? 0 : -1;
+    }
+  fclose (fh);
+  if (texts != 2 || one != 1 || two != 1 || lines != 1 || plines != 1 || others
+      || sections)
+    fail ("preR13_dxf_entities: %d TEXT (%d, %d as expected), %d LINE, %d "
+          "POLYLINE, %d other entities, %d CLASSES or OBJECTS, expected 2 "
+          "(1, 1), 1, 1, 0, 0",
+          texts, one, two, lines, plines, others, sections);
+  if (!numfailed ())
+    ok ("preR13_dxf_entities: MTEXT as TEXT, ELLIPSE as POLYLINE");
+  return numfailed ();
+}
+
+/* GH #1636: the optional fields of the pre-R13 entities are only written
+   with their option bits, which the entities of a r13+ drawing do not have:
+   the scale and rotation of the INSERT, the rotation, style, width factor
+   and oblique angle of the TEXT and the extrusion of the ARC were missing
+   in the pre-R13 DXF. */
+static int
+test_preR13_dxf_optional_fields (void)
+{
+  const char *dxffile = "preR13_optional.dxf";
+  const int lvl = loglevel;
+  const dwg_point_3d pt = { 1.0, 2.0, 0.0 }, pt2 = { 3.0, 4.0, 0.0 };
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Data dwg2 = { 0 };
+  Dwg_Object *mspace = dwg ? dwg_model_space_object (dwg) : NULL;
+  Dwg_Object_BLOCK_HEADER *hdr
+      = mspace ? mspace->tio.object->tio.BLOCK_HEADER : NULL;
+  Dwg_Object_BLOCK_HEADER *blk;
+  Dwg_Object_STYLE *style;
+  Dwg_Entity_TEXT *text;
+  Dwg_Entity_ARC *arc;
+  Bit_Chain dat = { 0 };
+  int error, inserts = 0, texts = 0, arcs = 0;
+  BITCODE_BL i;
+
+  failed = 0;
+  dat.fh = hdr ? fopen (dxffile, "wb") : NULL;
+  if (!dat.fh)
+    {
+      fail ("preR13_dxf_optional: cannot create drawing or file");
+      if (dwg)
+        {
+          dwg_free (dwg);
+          free (dwg);
+        }
+      return 1;
+    }
+  blk = dwg_add_BLOCK_HEADER (dwg, "BLK");
+  dwg_add_BLOCK (blk, "BLK");
+  dwg_add_LINE (blk, &pt, &pt2);
+  dwg_add_ENDBLK (blk);
+  dwg_add_INSERT (hdr, &pt, "BLK", 2.0, 3.0, 1.0, deg2rad (30.0));
+  style = dwg_add_STYLE (dwg, "NARROW");
+  text = dwg_add_TEXT (hdr, "text", &pt, 2.5);
+  arc = dwg_add_ARC (hdr, &pt2, 2.0, 0.0, M_PI_2);
+  if (style && text && arc)
+    {
+      text->rotation = deg2rad (45.0);
+      text->width_factor = 0.8;
+      text->oblique_angle = deg2rad (15.0);
+      text->style = dwg_add_handleref (
+          dwg, 5, dwg_obj_generic_handlevalue (style), NULL);
+      arc->extrusion.x = arc->extrusion.y = 0.0;
+      arc->extrusion.z = -1.0;
+    }
+  else
+    fail ("preR13_dxf_optional: cannot add the entities");
+  dwg->header.from_version = R_2000;
+  dwg->header.version = R_12;
+  dat.from_version = R_2000;
+  dat.version = R_12;
+  dat.opts = dwg->opts;
+  error = dwg_write_dxf (&dat, dwg);
+  fclose (dat.fh);
+  dwg->header.version = R_2000;
+  dwg_free (dwg);
+  free (dwg);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("preR13_dxf_optional: dwg_write_dxf 0x%x", error);
+  error = dxf_read_file (dxffile, &dwg2);
+  unlink (dxffile);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("preR13_dxf_optional: dxf_read_file 0x%x", error);
+      dwg_free (&dwg2);
+      return numfailed ();
+    }
+#  define NEAR(a, b) (fabs ((a) - (b)) < 1e-6)
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      const Dwg_Object *obj = &dwg2.object[i];
+      if (obj->fixedtype == DWG_TYPE_INSERT)
+        {
+          const Dwg_Entity_INSERT *_o = obj->tio.entity->tio.INSERT;
+          inserts++;
+          if (!NEAR (_o->scale.x, 2.0) || !NEAR (_o->scale.y, 3.0)
+              || !NEAR (_o->scale.z, 1.0)
+              || !NEAR (_o->rotation, deg2rad (30.0)))
+            fail ("preR13_dxf_optional: INSERT scale (%g, %g, %g) rotation "
+                  "%g, expected (2, 3, 1) %g",
+                  _o->scale.x, _o->scale.y, _o->scale.z, _o->rotation,
+                  deg2rad (30.0));
+        }
+      else if (obj->fixedtype == DWG_TYPE_TEXT)
+        {
+          const Dwg_Entity_TEXT *_o = obj->tio.entity->tio.TEXT;
+          const Dwg_Object *sty = dwg_ref_object (&dwg2, _o->style);
+          texts++;
+          if (!NEAR (_o->rotation, deg2rad (45.0))
+              || !NEAR (_o->width_factor, 0.8)
+              || !NEAR (_o->oblique_angle, deg2rad (15.0)))
+            fail ("preR13_dxf_optional: TEXT rotation %g width_factor %g "
+                  "oblique_angle %g, expected %g 0.8 %g",
+                  _o->rotation, _o->width_factor, _o->oblique_angle,
+                  deg2rad (45.0), deg2rad (15.0));
+          if (!sty || sty->fixedtype != DWG_TYPE_STYLE
+              || !bit_eq_T (sty->tio.object->tio.STYLE->name, "NARROW"))
+            fail ("preR13_dxf_optional: TEXT without its style NARROW");
+        }
+      else if (obj->fixedtype == DWG_TYPE_ARC)
+        {
+          const Dwg_Entity_ARC *_o = obj->tio.entity->tio.ARC;
+          arcs++;
+          if (!NEAR (_o->extrusion.x, 0.0) || !NEAR (_o->extrusion.y, 0.0)
+              || !NEAR (_o->extrusion.z, -1.0))
+            fail ("preR13_dxf_optional: ARC extrusion (%g, %g, %g), expected "
+                  "(0, 0, -1)",
+                  _o->extrusion.x, _o->extrusion.y, _o->extrusion.z);
+        }
+    }
+#  undef NEAR
+  dwg_free (&dwg2);
+  if (inserts != 1 || texts != 1 || arcs != 1)
+    fail ("preR13_dxf_optional: %d INSERT, %d TEXT, %d ARC, expected 1 each",
+          inserts, texts, arcs);
+  if (!numfailed ())
+    ok ("preR13_dxf_optional: INSERT, TEXT and ARC keep their fields");
+  return numfailed ();
+}
+
+/* GH #1636: a pre-R13 DXF has no extended data at its table records, which
+   were rejected by other readers, no BLOCK_RECORD table, and the tag and
+   flags of an ATTDEF only once, without the group 280 of the later
+   versions. */
+static int
+test_preR13_dxf_tables (void)
+{
+  const int lvl = loglevel;
+  const dwg_point_3d pt = { 1.0, 2.0, 0.0 };
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Object *mspace = dwg ? dwg_model_space_object (dwg) : NULL;
+  Dwg_Object_BLOCK_HEADER *hdr
+      = mspace ? mspace->tio.object->tio.BLOCK_HEADER : NULL;
+  Dwg_Object_LAYER *layer;
+  Dwg_Object *obj;
+  Bit_Chain dat = { 0 };
+  char code[128], line[128], section[128] = "";
+  int error, last = -1, in_attdef = 0;
+  int xdata = 0, block_records = 0, tags = 0, flags = 0, later = 0;
+  FILE *fh = tmpfile ();
+
+  failed = 0;
+  if (!hdr || !fh)
+    {
+      loglevel = lvl;
+      fail ("preR13_dxf_tables: cannot create drawing or file");
+      return 1;
+    }
+  /* a layer with the extended data 1001 ACAD, 1070 3 */
+  layer = dwg_add_LAYER (dwg, "XDATA");
+  obj = layer ? dwg_obj_generic_to_object (layer, &error) : NULL;
+  if (obj)
+    {
+      Dwg_Eed *eed = (Dwg_Eed *)calloc (1, sizeof (Dwg_Eed));
+      Dwg_Eed_Data *data = (Dwg_Eed_Data *)calloc (1, sizeof (Dwg_Eed_Data));
+      if (eed && data)
+        {
+          data->code = 70;
+          data->u.eed_70.rs = 3;
+          eed->size = 3;
+          eed->data = data;
+          obj->tio.object->eed = eed;
+          obj->tio.object->num_eed = 1;
+        }
+      else
+        {
+          free (eed);
+          free (data);
+        }
+    }
+  if (!obj || !obj->tio.object->num_eed)
+    fail ("preR13_dxf_tables: cannot add the layer with extended data");
+  dwg_add_ATTDEF (hdr, 2.5, 0, "prompt", &pt, "TAG", "default");
+  dwg->header.from_version = R_2000;
+  dwg->header.version = R_12;
+  dat.fh = fh;
+  dat.from_version = R_2000;
+  dat.version = R_12;
+  dat.opts = dwg->opts;
+  error = dwg_write_dxf (&dat, dwg);
+  dwg->header.version = R_2000;
+  dwg_free (dwg);
+  free (dwg);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("preR13_dxf_tables: dwg_write_dxf 0x%x", error);
+  rewind (fh);
+  while (fgets (code, sizeof (code), fh) && fgets (line, sizeof (line), fh))
+    {
+      const int c = atoi (code);
+      line[strcspn (line, "\r\n")] = '\0';
+      if (c == 2 && last == 0)
+        strcpy (section, line); /* the name of the SECTION */
+      else if (c == 0)
+        {
+          in_attdef = !strcmp (line, "ATTDEF");
+          if (!strcmp (line, "BLOCK_RECORD"))
+            block_records++;
+        }
+      else if (c >= 1000 && !strcmp (section, "TABLES"))
+        xdata++;
+      else if (in_attdef && c == 2)
+        tags++;
+      else if (in_attdef && c == 70)
+        flags++;
+      else if (in_attdef && c >= 100 && c < 1000)
+        later++;
+      last = c == 0 && !strcmp (line, "SECTION") ? 0 : -1;
+    }
+  fclose (fh);
+  if (xdata || block_records)
+    fail ("preR13_dxf_tables: %d extended data groups in TABLES, %d "
+          "BLOCK_RECORD, expected none",
+          xdata, block_records);
+  if (tags != 1 || flags != 1 || later)
+    fail ("preR13_dxf_tables: ATTDEF with %d tags, %d flags and %d later "
+          "groups, expected 1, 1, 0",
+          tags, flags, later);
+  if (!numfailed ())
+    ok ("preR13_dxf_tables: no extended data in TABLES, ATTDEF as pre-R13");
+  return numfailed ();
+}
+
 /* The object_ref vector is reserved from HANDSEED, and grows by whole
    REFS_PER_REALLOC chunks. A HANDSEED which is no multiple of it left no room
    for the refs after it (GH #1526, found with ASAN). */
@@ -2067,6 +2783,64 @@ test_mlinestyle_nonfinite_angle (void)
   return numfailed ();
 }
 #endif
+
+/* Two objects with the same handle have a handle delta of 0 in the object
+   map of the DWG. The r2004+ reader took the 0 for a failed read, and
+   resynced one byte later, at the offset of this object: the objects after
+   it were read from wrong offsets, as garbage. GH #1642 */
+static int
+test_duplicate_handle_r2018 (void)
+{
+  const char *dwgfile = "duplicate_handle_2018.dwg";
+  const dwg_point_3d pt1 = { 1.5, 2.5, 0.2 };
+  const dwg_point_3d pt2 = { 2.5, 1.5, 0.0 };
+  const int lvl = is_make_silent () ? 0 : 2; // the readers reset it
+  Dwg_Data *dwg = dwg_new_Document (R_2018, 0, 0);
+  Dwg_Data dwg2 = { 0 };
+  Dwg_Object *mspace = dwg_model_space_object (dwg);
+  Dwg_Object_BLOCK_HEADER *hdr;
+  Dwg_Entity_LINE *line;
+  Dwg_Object *obj;
+  BITCODE_BL num_objects;
+  int error, lines = 0;
+
+  failed = 0;
+  loglevel = lvl;
+  if (!mspace)
+    {
+      fail ("duplicate_handle: empty mspace");
+      dwg_free (dwg);
+      free (dwg);
+      return numfailed ();
+    }
+  hdr = mspace->tio.object->tio.BLOCK_HEADER;
+  dwg_add_LINE (hdr, &pt1, &pt2);
+  line = dwg_add_LINE (hdr, &pt2, &pt1);
+  dwg_add_LINE (hdr, &pt1, &pt2);
+  // the second LINE with the handle of the first
+  obj = dwg_obj_generic_to_object (line, &error);
+  obj->handle.value--;
+  num_objects = dwg->num_objects;
+  unlink (dwgfile);
+  error = dwg_write_file (dwgfile, dwg);
+  dwg_free (dwg);
+  free (dwg);
+  if (error < DWG_ERR_CRITICAL)
+    error = dwg_read_file (dwgfile, &dwg2);
+  loglevel = lvl;
+  unlink (dwgfile);
+  for (BITCODE_BL i = 0; i < dwg2.num_objects; i++)
+    if (dwg2.object[i].fixedtype == DWG_TYPE_LINE)
+      lines++;
+  if (error >= DWG_ERR_CRITICAL || dwg2.num_objects != num_objects
+      || lines != 3)
+    fail ("duplicate_handle: error 0x%x, %u of %u objects, %d of 3 LINEs",
+          error, (unsigned)dwg2.num_objects, (unsigned)num_objects, lines);
+  else
+    ok ("duplicate_handle: all objects read after a handle delta of 0");
+  dwg_free (&dwg2);
+  return numfailed ();
+}
 
 static int
 test_names (void)
@@ -2493,6 +3267,369 @@ test_dxf_union_selectors (void)
   free (dat.chain);
   return numfailed ();
 }
+
+// GH #1640: a DXF without HEADER, with an empty TABLES section. The BLOCK has
+// no BLOCK_RECORD, and the layer WALLS no LAYER record. The generated
+// BLOCK_HEADER took the handle of the following LINE, and the written DWG
+// lost all entities.
+static int
+test_dxf_no_header (void)
+{
+  Dwg_Data dwg;
+  Dwg_Data dwg2;
+  Bit_Chain dat;
+  const char *dwgfile = "dxf_no_header.dwg";
+  int error, lines = 0, inserts = 0, walls = 0;
+  BITCODE_BL i;
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nTABLES\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nBLOCKS\n"
+        "  0\nBLOCK\n  5\n44\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n"
+        "  2\nSTAR\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\nSTAR\n  1\n\n"
+        "  0\nLINE\n  5\n45\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n"
+        " 10\n0.0\n 20\n1.0\n 30\n0.0\n 11\n0.5\n 21\n-1.0\n 31\n0.0\n"
+        "  0\nLINE\n  5\n46\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n"
+        " 10\n0.5\n 20\n-1.0\n 30\n0.0\n 11\n-1.0\n 21\n0.5\n 31\n0.0\n"
+        "  0\nENDBLK\n  5\n47\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n"
+        "  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nINSERT\n  5\n55\n100\nAcDbEntity\n  8\n0\n"
+        "100\nAcDbBlockReference\n  2\nSTAR\n 10\n79.0\n 20\n119.0\n 30\n0.0\n"
+        "  0\nCIRCLE\n  5\n56\n100\nAcDbEntity\n  8\nWALLS\n100\nAcDbCircle\n"
+        " 10\n1.0\n 20\n2.0\n 30\n0.0\n 40\n3.0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+
+  failed = 0;
+  memset (&dwg, 0, sizeof (dwg));
+  memset (&dwg2, 0, sizeof (dwg2));
+  memset (&dat, 0, sizeof (dat));
+  dat.chain = (unsigned char *)strdup (dxf);
+  dat.size = sizeof (dxf) - 1;
+  dwg.header.version = R_2000;
+  error = dwg_read_dxf (&dat, &dwg);
+  free (dat.chain);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("dxf_no_header: dwg_read_dxf 0x%x", error);
+      dwg_free (&dwg);
+      return 1;
+    }
+  if (!first_object (&dwg, DWG_TYPE_LAYER_CONTROL)
+      || !first_object (&dwg, DWG_TYPE_DICTIONARY))
+    fail ("dxf_no_header: no LAYER_CONTROL or DICTIONARY added");
+  dwg.header.version = R_2000;
+  error = dwg_write_file (dwgfile, &dwg);
+  dwg_free (&dwg);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("dxf_no_header: dwg_write_file 0x%x", error);
+      unlink (dwgfile);
+      return 1;
+    }
+  error = dwg_read_file (dwgfile, &dwg2);
+  unlink (dwgfile);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("dxf_no_header: dwg_read_file 0x%x", error);
+      dwg_free (&dwg2);
+      return 1;
+    }
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg2.object[i];
+      if (obj->fixedtype == DWG_TYPE_BLOCK_HEADER && obj->tio.object
+          && obj->tio.object->tio.BLOCK_HEADER
+          && bit_eq_T (obj->tio.object->tio.BLOCK_HEADER->name, "STAR"))
+        {
+          Dwg_Object *o;
+          for (o = get_first_owned_entity (obj); o;
+               o = get_next_owned_entity (obj, o))
+            if (o->fixedtype == DWG_TYPE_LINE)
+              lines++;
+        }
+      else if (obj->fixedtype == DWG_TYPE_INSERT)
+        {
+          Dwg_Object *hdr = dwg_ref_object (
+              &dwg2, obj->tio.entity->tio.INSERT->block_header);
+          if (hdr && hdr->fixedtype == DWG_TYPE_BLOCK_HEADER
+              && bit_eq_T (hdr->tio.object->tio.BLOCK_HEADER->name, "STAR"))
+            inserts++;
+        }
+      else if (obj->fixedtype == DWG_TYPE_CIRCLE)
+        {
+          Dwg_Object *layer = dwg_ref_object (&dwg2, obj->tio.entity->layer);
+          if (layer && layer->fixedtype == DWG_TYPE_LAYER
+              && bit_eq_T (layer->tio.object->tio.LAYER->name, "WALLS"))
+            walls++;
+        }
+    }
+  dwg_free (&dwg2);
+  if (lines != 2)
+    fail ("dxf_no_header: block STAR has %d LINEs, expected 2", lines);
+  if (inserts != 1)
+    fail ("dxf_no_header: %d INSERTs of the block STAR, expected 1", inserts);
+  if (walls != 1)
+    fail ("dxf_no_header: %d CIRCLEs on the layer WALLS, expected 1", walls);
+  if (!numfailed ())
+    ok ("dxf_no_header: DXF without HEADER written as R2000");
+  return numfailed ();
+}
+
+// GH #1641, GH #1640: a pre-r13 DXF with HEADER written as r2000 had no
+// named object dictionary, table records without owner, no model and paper
+// space BLOCK, its paper space entities in the model space, the DIMENSION
+// as ANG2LN without its block flag, and the r10 3DLINE as an invalid
+// object. Other readers rejected the DWG.
+static int
+test_dxf_preR13_upconvert (void)
+{
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n"
+        "  9\n$DWGCODEPAGE\n  3\nundefined\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nTABLES\n"
+        "  0\nTABLE\n  2\nLTYPE\n 70\n     1\n"
+        "  0\nLTYPE\n  2\nCONTINUOUS\n 70\n    64\n  3\nSolid line\n"
+        " 72\n    65\n 73\n     0\n 40\n0.0\n  0\nENDTAB\n"
+        "  0\nTABLE\n  2\nLAYER\n 70\n     1\n"
+        "  0\nLAYER\n  2\n0\n 70\n    64\n 62\n     7\n  6\nCONTINUOUS\n"
+        "  0\nENDTAB\n"
+        "  0\nTABLE\n  2\nSTYLE\n 70\n     1\n"
+        "  0\nSTYLE\n  2\nSTANDARD\n 70\n     0\n 40\n0.0\n 41\n1.0\n"
+        " 50\n0.0\n 71\n     0\n 42\n0.2\n  3\ntxt\n  4\n\n  0\nENDTAB\n"
+        "  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nBLOCKS\n"
+        "  0\nBLOCK\n  8\n0\n  2\n$MODEL_SPACE\n 70\n     0\n 10\n0.0\n"
+        " 20\n0.0\n 30\n0.0\n  3\n$MODEL_SPACE\n  1\n\n  0\nENDBLK\n  8\n0\n"
+        "  0\nBLOCK\n 67\n     1\n  8\n0\n  2\n$PAPER_SPACE\n 70\n     0\n"
+        " 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n$PAPER_SPACE\n  1\n\n"
+        "  0\nENDBLK\n 67\n     1\n  8\n0\n"
+        "  0\nBLOCK\n  8\n0\n  2\nBLK\n 70\n     0\n 10\n0.0\n 20\n0.0\n"
+        " 30\n0.0\n  3\nBLK\n  1\n\n"
+        "  0\nLINE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n1.0\n"
+        " 21\n0.0\n 31\n0.0\n  0\nENDBLK\n  8\n0\n"
+        "  0\nBLOCK\n  8\n0\n  2\n*D1\n 70\n     1\n 10\n0.0\n 20\n0.0\n"
+        " 30\n0.0\n  3\n*D1\n  1\n\n"
+        "  0\nLINE\n  8\n0\n 10\n6.0\n 20\n8.0\n 30\n0.0\n 11\n7.0\n"
+        " 21\n7.0\n 31\n0.0\n  0\nENDBLK\n  8\n0\n"
+        "  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nLINE\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n5.0\n"
+        " 21\n5.0\n 31\n0.0\n"
+        "  0\nLINE\n 67\n     1\n  8\n0\n 10\n1.0\n 20\n1.0\n 30\n0.0\n"
+        " 11\n2.0\n 21\n2.0\n 31\n0.0\n"
+        "  0\nINSERT\n  8\n0\n  2\nBLK\n 10\n3.0\n 20\n3.0\n 30\n0.0\n"
+        "  0\nDIMENSION\n  8\n0\n  2\n*D1\n 10\n8.0\n 20\n8.0\n 30\n0.0\n"
+        " 11\n7.5\n 21\n8.5\n 31\n0.0\n 70\n     1\n 13\n6.0\n 23\n8.0\n"
+        " 33\n0.0\n 14\n7.0\n 24\n7.0\n 34\n0.0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+  // r10, with the model space of a single entity
+  static const char dxf10[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1006\n"
+        "  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nTABLES\n"
+        "  0\nTABLE\n  2\nLTYPE\n 70\n     1\n"
+        "  0\nLTYPE\n  2\nCONTINUOUS\n 70\n    64\n  3\nSolid line\n"
+        " 72\n    65\n 73\n     0\n 40\n0.0\n  0\nENDTAB\n"
+        "  0\nTABLE\n  2\nLAYER\n 70\n     1\n"
+        "  0\nLAYER\n  2\n0\n 70\n    64\n 62\n     7\n  6\nCONTINUOUS\n"
+        "  0\nENDTAB\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\n3DLINE\n  8\n0\n 10\n5.0\n 20\n9.0\n 30\n1.0\n 11\n6.0\n"
+        " 21\n9.0\n 31\n2.0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+  Dwg_Data dwg2 = { 0 };
+  Dwg_Object *obj;
+  int records = 0, mspace = 0, pspace = 0, pslines = 0, mslines = 0;
+  int dims = 0, lines = 0;
+  BITCODE_BL i;
+
+  failed = 0;
+  if (dxf_as_dwg ("preR13_upconvert", dxf, sizeof dxf - 1, R_2000, &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  obj = dwg2.header_vars.DICTIONARY_NAMED_OBJECT
+            ? dwg_ref_object (&dwg2, dwg2.header_vars.DICTIONARY_NAMED_OBJECT)
+            : NULL;
+  if (!obj || obj->fixedtype != DWG_TYPE_DICTIONARY)
+    fail ("preR13_upconvert: no named object dictionary");
+  if (dwg2.header.codepage != 30)
+    fail ("preR13_upconvert: codepage %u, expected ANSI_1252",
+          (unsigned)dwg2.header.codepage);
+  if (dwg2.header_vars.DIMDEC != 4 || dwg2.header_vars.DIMATFIT != 3)
+    fail ("preR13_upconvert: DIMDEC %u, DIMATFIT %u, expected 4 and 3",
+          (unsigned)dwg2.header_vars.DIMDEC,
+          (unsigned)dwg2.header_vars.DIMATFIT);
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *o = &dwg2.object[i];
+      if (dwg_obj_is_table (o))
+        {
+          Dwg_Object *ctrl
+              = dwg_ref_object (&dwg2, o->tio.object->ownerhandle);
+          records++;
+          if (!ctrl || !dwg_obj_is_control (ctrl))
+            fail ("preR13_upconvert: %s " FORMAT_HV " not owned by its "
+                  "control",
+                  o->name, o->handle.value);
+        }
+      if (o->fixedtype == DWG_TYPE_BLOCK_HEADER)
+        {
+          Dwg_Object_BLOCK_HEADER *hdr = o->tio.object->tio.BLOCK_HEADER;
+          const int is_ms = bit_eq_T (hdr->name, "*Model_Space");
+          const int is_ps = bit_eq_T (hdr->name, "*Paper_Space");
+          Dwg_Object *blk = dwg_ref_object (&dwg2, hdr->block_entity);
+          Dwg_Object *endblk = dwg_ref_object (&dwg2, hdr->endblk_entity);
+          if (!is_ms && !is_ps)
+            continue;
+          mspace += is_ms;
+          pspace += is_ps;
+          if (!blk || blk->fixedtype != DWG_TYPE_BLOCK || !endblk
+              || endblk->fixedtype != DWG_TYPE_ENDBLK)
+            fail ("preR13_upconvert: %s without BLOCK or ENDBLK",
+                  is_ms ? "*Model_Space" : "*Paper_Space");
+          for (obj = get_first_owned_entity (o); obj;
+               obj = get_next_owned_entity (o, obj))
+            if (obj->fixedtype == DWG_TYPE_LINE)
+              {
+                if (is_ms)
+                  mslines++;
+                else
+                  pslines++;
+              }
+        }
+      else if (o->fixedtype == DWG_TYPE_DIMENSION_ALIGNED)
+        {
+          Dwg_Entity_DIMENSION_ALIGNED *dim
+              = o->tio.entity->tio.DIMENSION_ALIGNED;
+          Dwg_Object *blk = dwg_ref_object (&dwg2, dim->block);
+          Dwg_Object *style = dwg_ref_object (&dwg2, dim->dimstyle);
+          dims++;
+          if (!(dim->flag1 & 2) || !blk
+              || blk->fixedtype != DWG_TYPE_BLOCK_HEADER)
+            fail ("preR13_upconvert: DIMENSION flag1 0x%x without its block",
+                  (unsigned)dim->flag1);
+          if (!style || style->fixedtype != DWG_TYPE_DIMSTYLE)
+            fail ("preR13_upconvert: DIMENSION without dimstyle");
+        }
+    }
+  dwg_free (&dwg2);
+  if (!records)
+    fail ("preR13_upconvert: no table records");
+  if (mspace != 1 || pspace != 1)
+    fail ("preR13_upconvert: %d *Model_Space, %d *Paper_Space, expected 1 "
+          "and 1",
+          mspace, pspace);
+  if (mslines != 1 || pslines != 1)
+    fail ("preR13_upconvert: %d LINE in the model space, %d in the paper "
+          "space, expected 1 and 1",
+          mslines, pslines);
+  if (dims != 1)
+    fail ("preR13_upconvert: %d aligned DIMENSION, expected 1", dims);
+
+  memset (&dwg2, 0, sizeof (dwg2));
+  if (dxf_as_dwg ("preR13_upconvert_r10", dxf10, sizeof dxf10 - 1, R_2000,
+                  &dwg2)
+      >= DWG_ERR_CRITICAL)
+    return 1;
+  for (i = 0; i < dwg2.num_objects; i++)
+    {
+      Dwg_Object *o = &dwg2.object[i];
+      if (o->fixedtype == DWG_TYPE__3DLINE)
+        fail ("preR13_upconvert: 3DLINE kept in r2000");
+      else if (o->fixedtype == DWG_TYPE_LINE)
+        {
+          Dwg_Entity_LINE *line = o->tio.entity->tio.LINE;
+          lines++;
+          if (line->start.z != 1.0 || line->end.z != 2.0 || line->end.x != 6.0)
+            fail ("preR13_upconvert: LINE from 3DLINE to (%g, %g, %g)",
+                  line->end.x, line->end.y, line->end.z);
+          // the only entity: no neighbour handles as links
+          if (o->tio.entity->nolinks)
+            fail ("preR13_upconvert: the only LINE with nolinks");
+        }
+    }
+  dwg_free (&dwg2);
+  if (lines != 1)
+    fail ("preR13_upconvert: %d LINE from the 3DLINE, expected 1", lines);
+  if (!numfailed ())
+    ok ("preR13_upconvert: pre-r13 DXF completed as r2000");
+  return numfailed ();
+}
+
+// GH #1641: a pre-r13 DXF has no subclass markers, the flag tells the kind
+// of a POLYLINE and of its VERTEX. All were taken as 2D, and the faces of a
+// polyface mesh were lost.
+static int
+test_dxf_preR13_polylines (void)
+{
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n"
+        "  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nPOLYLINE\n  8\n0\n 66\n     1\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
+        " 70\n    64\n 71\n     4\n 72\n     1\n"
+        "  0\nVERTEX\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n1.0\n 70\n   192\n"
+        "  0\nVERTEX\n  8\n0\n 10\n4.0\n 20\n0.0\n 30\n1.0\n 70\n   192\n"
+        "  0\nVERTEX\n  8\n0\n 10\n4.0\n 20\n3.0\n 30\n1.0\n 70\n   192\n"
+        "  0\nVERTEX\n  8\n0\n 10\n0.0\n 20\n3.0\n 30\n1.0\n 70\n   192\n"
+        "  0\nVERTEX\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 70\n   128\n"
+        " 71\n     1\n 72\n     2\n 73\n     3\n 74\n     4\n"
+        "  0\nSEQEND\n  8\n0\n"
+        "  0\nPOLYLINE\n  8\n0\n 66\n     1\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
+        " 70\n     8\n"
+        "  0\nVERTEX\n  8\n0\n 10\n1.0\n 20\n1.0\n 30\n5.0\n 70\n    32\n"
+        "  0\nVERTEX\n  8\n0\n 10\n2.0\n 20\n2.0\n 30\n6.0\n 70\n    32\n"
+        "  0\nSEQEND\n  8\n0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+  static const Dwg_Version_Type versions[] = { R_2000, R_12 };
+  static const char *const names[]
+      = { "preR13_polylines_2000", "preR13_polylines_12" };
+
+  failed = 0;
+  for (int v = 0; v < 2; v++)
+    {
+      Dwg_Data dwg2 = { 0 };
+      int pfaces = 0, pverts = 0, faces = 0, pl3d = 0, v3d = 0;
+      if (dxf_as_dwg (names[v], dxf, sizeof dxf - 1, versions[v], &dwg2)
+          >= DWG_ERR_CRITICAL)
+        return 1;
+      for (BITCODE_BL i = 0; i < dwg2.num_objects; i++)
+        {
+          Dwg_Object *o = &dwg2.object[i];
+          if (o->fixedtype == DWG_TYPE_POLYLINE_PFACE)
+            pfaces++;
+          else if (o->fixedtype == DWG_TYPE_VERTEX_PFACE)
+            pverts++;
+          else if (o->fixedtype == DWG_TYPE_POLYLINE_3D)
+            pl3d++;
+          else if (o->fixedtype == DWG_TYPE_VERTEX_3D)
+            v3d++;
+          else if (o->fixedtype == DWG_TYPE_VERTEX_PFACE_FACE)
+            {
+              Dwg_Entity_VERTEX_PFACE_FACE *f
+                  = o->tio.entity->tio.VERTEX_PFACE_FACE;
+              faces++;
+              if (f->vertind[0] != 1 || f->vertind[1] != 2
+                  || f->vertind[2] != 3 || f->vertind[3] != 4)
+                fail ("%s: face of vertices %d, %d, %d, %d", names[v],
+                      (int)f->vertind[0], (int)f->vertind[1],
+                      (int)f->vertind[2], (int)f->vertind[3]);
+            }
+        }
+      dwg_free (&dwg2);
+      if (pfaces != 1 || pverts != 4 || faces != 1)
+        fail ("%s: %d polyface mesh with %d vertices and %d faces, "
+              "expected 1, 4 and 1",
+              names[v], pfaces, pverts, faces);
+      if (pl3d != 1 || v3d != 2)
+        fail ("%s: %d 3D polyline with %d vertices, expected 1 and 2",
+              names[v], pl3d, v3d);
+    }
+  if (!numfailed ())
+    ok ("preR13_polylines: the kinds of POLYLINE and VERTEX by its flag");
+  return numfailed ();
+}
+
 static int
 test_dxf_empty_xdata_string (void)
 {
@@ -2570,6 +3707,63 @@ test_dxf_xrecord_refs (void)
   free (dat.chain);
   return numfailed ();
 }
+static int
+test_dxf_xrecord_payload_groups (void)
+{
+  static unsigned char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n"
+        "999\nSynthetic fixture for XRECORD payload groups.\n"
+        "0\nENDSEC\n0\nSECTION\n2\nOBJECTS\n"
+        "0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n281\n1\n"
+        "3\nPROBE\n350\n40\n0\nXRECORD\n5\n40\n330\nC\n"
+        "100\nAcDbXrecord\n280\n1\n1\nbefore\n8\nPAYLOAD\n90\n123\n"
+        "280\n4\n330\nC\n1\nafter\n0\nXRECORD\n5\n41\n330\nC\n"
+        "100\nAcDbXrecord\n1\nnoflag\n280\n5\n0\nENDSEC\n0\nEOF\n";
+  const int groups[] = { 1, 8, 90, 280, 330, 1 };
+  Bit_Chain dat = { 0 };
+  Dwg_Data dwg = { 0 };
+  Dwg_Object *obj;
+  Dwg_Object_XRECORD *xrecord;
+  const Dwg_Resbuf *rb;
+
+  failed = 0;
+  dat.chain = dxf;
+  dat.size = sizeof (dxf) - 1;
+  dwg_read_dxf (&dat, &dwg);
+  loglevel = 2;
+  obj = first_object (&dwg, DWG_TYPE_XRECORD);
+  xrecord = obj ? obj->tio.object->tio.XRECORD : NULL;
+  if (!xrecord || xrecord->cloning != 1)
+    fail ("dxf_xrecord_payload_groups: incorrect cloning flag");
+  rb = xrecord ? xrecord->xdata : NULL;
+  for (unsigned i = 0; i < ARRAY_SIZE (groups); i++)
+    {
+      if (!rb || rb->type != groups[i])
+        {
+          fail ("dxf_xrecord_payload_groups: expected group %d", groups[i]);
+          break;
+        }
+      if ((rb->type == 8 && rb->value.str.size != 7)
+          || (rb->type == 280 && rb->value.i8 != 4))
+        fail ("dxf_xrecord_payload_groups: wrong value for %d", rb->type);
+      rb = rb->nextrb;
+    }
+  if (!numfailed () && rb)
+    fail ("dxf_xrecord_payload_groups: extra payload groups");
+  xrecord = NULL;
+  for (BITCODE_BL i = 0; i < dwg.num_objects; i++)
+    if (dwg.object[i].fixedtype == DWG_TYPE_XRECORD
+        && dwg.object[i].handle.value == 0x41)
+      xrecord = dwg.object[i].tio.object->tio.XRECORD;
+  if (!xrecord || xrecord->cloning != 1 || !(rb = xrecord->xdata)
+      || !(rb = rb->nextrb) || rb->type != 280 || rb->value.i8 != 5)
+    fail ("dxf_xrecord_payload_groups: a 280 after the payload is payload");
+  if (!numfailed ())
+    ok ("dxf_xrecord_payload_groups");
+  dwg_free (&dwg);
+  return !!numfailed ();
+}
+
 // The DXF encrypts the SAT v1 text differently ("^ " for 'A', lines <= 255)
 // than the DWG. The importer must produce the DWG form: ACIS 4.0 header,
 // the text encrypted by 159 - c in blocks of 4096.
@@ -2997,6 +4191,48 @@ test_attrib_lock_flags (void)
   free (dat.chain);
   return numfailed ();
 }
+static int
+test_dxf_inherit_polyline_widths (void)
+{
+  static unsigned char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n"
+        "0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+        "0\nPOLYLINE\n5\n40\n100\nAcDbEntity\n8\n0\n100\nAcDb2dPolyline\n"
+        "66\n1\n10\n0\n20\n0\n30\n0\n40\n2.5\n41\n3.5\n"
+        "0\nVERTEX\n5\n41\n330\n40\n100\nAcDbEntity\n8\n0\n"
+        "100\nAcDbVertex\n100\nAcDb2dVertex\n10\n0\n20\n2\n30\n0\n"
+        "0\nVERTEX\n5\n42\n330\n40\n100\nAcDbEntity\n8\n0\n"
+        "100\nAcDbVertex\n100\nAcDb2dVertex\n10\n2\n20\n2\n30\n0\n40\n0\n"
+        "0\nSEQEND\n5\n45\n330\n40\n100\nAcDbEntity\n8\n0\n0\nENDSEC\n0\nEOF"
+        "\n";
+  const double start[2] = { 2.5, 0.0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Data dwg = { 0 };
+  unsigned n = 0;
+
+  failed = 0;
+  dat.chain = dxf;
+  dat.size = sizeof (dxf) - 1;
+  dwg_read_dxf (&dat, &dwg);
+  loglevel = 2;
+  for (BITCODE_BL i = 0; i < dwg.num_objects; i++)
+    if (dwg.object[i].fixedtype == DWG_TYPE_VERTEX_2D)
+      {
+        const Dwg_Entity_VERTEX_2D *v
+            = dwg.object[i].tio.entity->tio.VERTEX_2D;
+        if (n >= ARRAY_SIZE (start) || v->start_width != start[n]
+            || v->end_width != 3.5)
+          fail ("dxf_inherit_polyline_widths: vertex %u got %f, %f", n,
+                v->start_width, v->end_width);
+        n++;
+      }
+  if (n != ARRAY_SIZE (start))
+    fail ("dxf_inherit_polyline_widths: got %u vertices", n);
+  if (!numfailed ())
+    ok ("dxf_inherit_polyline_widths");
+  dwg_free (&dwg);
+  return !!numfailed ();
+}
 
 // The z (30) of the first corner of a SOLID or TRACE is its elevation.
 static int
@@ -3172,6 +4408,41 @@ test_dxf_oleclient_ownership (void)
   return numfailed ();
 }
 
+static int
+test_dxf_spline_grouped_weights (void)
+{
+  static unsigned char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n"
+        "999\nSynthetic fixture for grouped SPLINE weights.\n"
+        "0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+        "0\nSPLINE\n5\n40\n100\nAcDbEntity\n8\n0\n100\nAcDbSpline\n"
+        "70\n4\n71\n2\n72\n6\n73\n3\n74\n0\n"
+        "40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n"
+        "41\n1\n41\n0.5\n41\n1\n"
+        "10\n0\n20\n0\n30\n0\n10\n1\n20\n2\n30\n0\n10\n3\n20\n4\n30\n0\n"
+        "0\nENDSEC\n0\nEOF\n";
+  Bit_Chain dat = { 0 };
+  Dwg_Data dwg = { 0 };
+  Dwg_Object *obj;
+  Dwg_Entity_SPLINE *s;
+
+  failed = 0;
+  dat.chain = dxf;
+  dat.size = sizeof (dxf) - 1;
+  dwg_read_dxf (&dat, &dwg);
+  loglevel = 2;
+  obj = first_object (&dwg, DWG_TYPE_SPLINE);
+  s = obj ? obj->tio.entity->tio.SPLINE : NULL;
+  if (!s || !s->rational || !s->weighted || s->num_ctrl_pts != 3
+      || !s->ctrl_pts || s->ctrl_pts[0].w != 1.0 || s->ctrl_pts[1].w != 0.5
+      || s->ctrl_pts[2].w != 1.0 || s->ctrl_pts[1].y != 2.0)
+    fail ("dxf_spline_grouped_weights: expected weights 1, 0.5, 1");
+  else
+    ok ("dxf_spline_grouped_weights");
+  dwg_free (&dwg);
+  return !!numfailed ();
+}
+
 /* PROXY_ENTITY: the DXF 92/310 graphics and the 93/310 entity data, with the
    last 9th bit MSB-first, are imported as proxy_graphics, preview and data. */
 static int
@@ -3228,6 +4499,543 @@ test_dxf_proxy_entity (void)
   dwg_free_proxy_graphics (g, ngfx);
   dwg_free (&dwg);
   free (dat.chain);
+  return numfailed ();
+}
+
+/* The same DXF groups? */
+static int
+proxy_dxf_eq (const Dwg_Resbuf *a, const Dwg_Resbuf *b)
+{
+  for (; a && b; a = a->nextrb, b = b->nextrb)
+    {
+      if (a->type != b->type)
+        return 0;
+      switch (dwg_proxy_dxf_value_type (a->type))
+        {
+        case DWG_VT_STRING:
+          {
+            char *sa = a->value.str.is_tu
+                           ? bit_TU_to_utf8 (a->value.str.u.wdata)
+                           : strdup (a->value.str.u.data ? a->value.str.u.data
+                                                         : "");
+            char *sb = b->value.str.is_tu
+                           ? bit_TU_to_utf8 (b->value.str.u.wdata)
+                           : strdup (b->value.str.u.data ? b->value.str.u.data
+                                                         : "");
+            const int eq = sa && sb && !strcmp (sa, sb);
+            free (sa);
+            free (sb);
+            if (!eq)
+              return 0;
+          }
+          break;
+        case DWG_VT_POINT3D:
+          if (memcmp (a->value.pt, b->value.pt, sizeof (a->value.pt)))
+            return 0;
+          break;
+        case DWG_VT_REAL:
+          if (fabs (a->value.dbl - b->value.dbl) > 1e-9)
+            return 0;
+          break;
+        case DWG_VT_INT16:
+          if (a->value.i16 != b->value.i16)
+            return 0;
+          break;
+        case DWG_VT_INT8:
+        case DWG_VT_BOOL:
+          if (a->value.i8 != b->value.i8)
+            return 0;
+          break;
+        case DWG_VT_INT32:
+          if (a->value.i32 != b->value.i32)
+            return 0;
+          break;
+        case DWG_VT_INT64:
+          if (a->value.i64 != b->value.i64)
+            return 0;
+          break;
+        case DWG_VT_BINARY:
+          if (a->value.str.size != b->value.str.size
+              || (a->value.str.size
+                  && memcmp (a->value.str.u.data, b->value.str.u.data,
+                             a->value.str.size)))
+            return 0;
+          break;
+        default:
+          if (a->value.absref != b->value.absref)
+            return 0;
+        }
+    }
+  return !a && !b;
+}
+
+/* The fields of a class which repeats a DXF code are set in the order of
+   the groups, with the y and z of the points and a counted vector of
+   handles. A 330 after the owner is a field. */
+static int
+test_dxf_fields_in_order (void)
+{
+  static const char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n"
+        "999\nPadding for a valid minimal DXF fixture.\n"
+        "0\nENDSEC\n"
+        "0\nSECTION\n2\nOBJECTS\n"
+        "0\nACDBVIEWREPSTANDARD\n5\n2A\n330\nC\n"
+        "100\nAcDbViewRepStandard\n90\n1001\n90\n1002\n90\n1003\n90\n1004\n"
+        "90\n1005\n90\n2\n"
+        "0\nACDBSYMODELSPACEVIEWSELSET\n5\n2B\n330\nC\n"
+        "100\nAcDbViewRepModelSpaceViewSelSet\n90\n0\n90\n2\n330\n2A\n"
+        "330\n2C\n"
+        "0\nACDBVIEWREPORIENTATION\n5\n2C\n330\nC\n"
+        "100\nAcDbViewRepOrientation\n10\n1.1\n20\n1.2\n30\n1.3\n10\n2.1\n"
+        "20\n2.2\n30\n2.3\n210\n3.1\n220\n3.2\n230\n3.3\n"
+        "0\nENDSEC\n0\nEOF\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Object *obj;
+  int error;
+  const int lvl = loglevel;
+
+  failed = 0;
+  dat.chain = (unsigned char *)strdup (dxf);
+  if (!dat.chain)
+    {
+      fail ("dxf_fields_in_order: allocation failed");
+      return numfailed ();
+    }
+  dat.size = strlen (dxf);
+  error = dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("dxf_fields_in_order: not imported (error 0x%x)", error);
+      goto done;
+    }
+  obj = first_object (&dwg, DWG_TYPE_VIEWREPSTANDARD);
+  if (!obj || !obj->tio.object)
+    fail ("dxf_fields_in_order: no VIEWREPSTANDARD");
+  else
+    {
+      const Dwg_Object_VIEWREPSTANDARD *o
+          = obj->tio.object->tio.VIEWREPSTANDARD;
+      if (o->dpi_resolution_type != 1001 || o->projection_type != 1002
+          || o->section_thread_end_display_type != 1003
+          || o->circular_thread_edge_display_type != 1004
+          || o->preview_display_type != 1005 || o->synergy_version != 2)
+        fail ("dxf_fields_in_order: VIEWREPSTANDARD %u %u %u %u %u %u",
+              (unsigned)o->dpi_resolution_type, (unsigned)o->projection_type,
+              (unsigned)o->section_thread_end_display_type,
+              (unsigned)o->circular_thread_edge_display_type,
+              (unsigned)o->preview_display_type, (unsigned)o->synergy_version);
+    }
+  obj = first_object (&dwg, DWG_TYPE_SYMODELSPACEVIEWSELSET);
+  if (!obj || !obj->tio.object)
+    fail ("dxf_fields_in_order: no SYMODELSPACEVIEWSELSET");
+  else
+    {
+      const Dwg_Object_SYMODELSPACEVIEWSELSET *o
+          = obj->tio.object->tio.SYMODELSPACEVIEWSELSET;
+      const BITCODE_H owner = obj->tio.object->ownerhandle;
+      if (o->class_version != 0 || o->num_selected_obj_ids != 2
+          || !o->selected_obj_ids || !o->selected_obj_ids[0]
+          || !o->selected_obj_ids[1]
+          || o->selected_obj_ids[0]->absolute_ref != 0x2A
+          || o->selected_obj_ids[1]->absolute_ref != 0x2C || !owner
+          || owner->absolute_ref != 0xC)
+        fail ("dxf_fields_in_order: SYMODELSPACEVIEWSELSET version %u, %u "
+              "ids, owner " FORMAT_RLLx,
+              (unsigned)o->class_version, (unsigned)o->num_selected_obj_ids,
+              owner ? owner->absolute_ref : 0);
+    }
+  obj = first_object (&dwg, DWG_TYPE_VIEWREPORIENTATION);
+  if (!obj || !obj->tio.object)
+    fail ("dxf_fields_in_order: no VIEWREPORIENTATION");
+  else
+    {
+      const Dwg_Object_VIEWREPORIENTATION *o
+          = obj->tio.object->tio.VIEWREPORIENTATION;
+      if (o->eye.x != 1.1 || o->eye.y != 1.2 || o->eye.z != 1.3
+          || o->target.x != 2.1 || o->target.y != 2.2 || o->target.z != 2.3
+          || o->up_vector.x != 3.1 || o->up_vector.y != 3.2
+          || o->up_vector.z != 3.3)
+        fail ("dxf_fields_in_order: VIEWREPORIENTATION eye (%f, %f, %f), "
+              "target (%f, %f, %f)",
+              o->eye.x, o->eye.y, o->eye.z, o->target.x, o->target.y,
+              o->target.z);
+    }
+  if (!numfailed ())
+    ok ("dxf_fields_in_order: repeated DXF codes set the next field");
+done:
+  dwg_free (&dwg);
+  free (dat.chain);
+  return numfailed ();
+}
+
+/* An entity of a class we do not have is imported as proxy entity with its
+   DXF groups after the AcDbEntity ones, and the next entity is read. */
+static int
+test_dxf_proxy_entity_from_dxf (void)
+{
+  static const char dxf[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n"
+        "999\nPadding for a valid minimal DXF fixture.\n"
+        "0\nENDSEC\n"
+        "0\nSECTION\n2\nCLASSES\n0\nCLASS\n1\nACDBFOOENT\n2\nAcDbFooEnt\n"
+        "3\nTestApp\n90\n1025\n91\n1\n280\n0\n281\n1\n0\nENDSEC\n"
+        "0\nSECTION\n2\nENTITIES\n"
+        "0\nACDBFOOENT\n5\n2A\n330\n1F\n100\nAcDbEntity\n370\n25\n"
+        "100\nAcDbFooEnt\n10\n1.5\n20\n2.5\n30\n3.5\n40\n6.5\n"
+        "0\nLINE\n5\n2B\n330\n1F\n100\nAcDbEntity\n100\nAcDbLine\n"
+        "10\n0.0\n20\n0.0\n30\n0.0\n11\n1.0\n21\n1.0\n31\n0.0\n"
+        "0\nENDSEC\n0\nEOF\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Object *obj;
+  Dwg_Entity_PROXY_ENTITY *o;
+  Dwg_Resbuf *rbuf = NULL, *rb;
+  int error, n = 0;
+  const int lvl = loglevel;
+
+  failed = 0;
+  dat.chain = (unsigned char *)strdup (dxf);
+  if (!dat.chain)
+    {
+      fail ("dxf_proxy_entity_from_dxf: allocation failed");
+      return numfailed ();
+    }
+  dat.size = strlen (dxf);
+  error = dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  obj = first_object (&dwg, DWG_TYPE_PROXY_ENTITY);
+  o = obj && obj->tio.entity ? obj->tio.entity->tio.PROXY_ENTITY : NULL;
+  if (error >= DWG_ERR_CRITICAL || !o)
+    {
+      fail ("dxf_proxy_entity_from_dxf: not imported (error 0x%x)", error);
+      goto done;
+    }
+  rbuf = dwg_decode_proxy_dxf (obj, &error);
+  for (rb = rbuf; rb; rb = rb->nextrb)
+    n++;
+  // 100 10 40. The lineweight 370 is the one of the entity.
+  if (!o->from_dxf || o->class_id != 500 || obj->handle.value != 0x2A || error
+      || n != 3 || rbuf->type != 100 || rbuf->nextrb->type != 10
+      || rbuf->nextrb->value.pt[1] != 2.5
+      || rbuf->nextrb->nextrb->value.dbl != 6.5
+      || obj->tio.entity->linewt != dxf_revcvt_lweight (25))
+    fail ("dxf_proxy_entity_from_dxf: from_dxf %d, class_id %u, %d groups, "
+          "linewt %d, error 0x%x",
+          o->from_dxf, (unsigned)o->class_id, n, obj->tio.entity->linewt,
+          error);
+  else if (!first_object (&dwg, DWG_TYPE_LINE))
+    fail ("dxf_proxy_entity_from_dxf: the next entity is lost");
+  else
+    ok ("dxf_proxy_entity_from_dxf: the DXF groups are kept");
+done:
+  dwg_free_proxy_dxf (rbuf);
+  dwg_free (&dwg);
+  free (dat.chain);
+  return numfailed ();
+}
+
+/* An object of a class we do not have is imported as proxy with its DXF
+   groups as data (from_dxf), in the format of the DWG version: the texts in
+   the data until r2004, in a string stream since r2007. */
+static int
+test_dxf_proxy_from_dxf (const char *acadver)
+{
+  static const char fmt[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n%s\n"
+        "999\nPadding for a valid minimal DXF fixture.\n"
+        "0\nENDSEC\n"
+        "0\nSECTION\n2\nCLASSES\n0\nCLASS\n1\nACDBFOOBAR\n2\nAcDbFooBar\n"
+        "3\nTestApp\n90\n1153\n91\n1\n280\n0\n281\n0\n0\nENDSEC\n"
+        "0\nSECTION\n2\nOBJECTS\n0\nACDBFOOBAR\n5\n2A\n330\n0\n"
+        "100\nAcDbFooBar\n1\nfirst text\n10\n1.5\n20\n2.5\n30\n3.5\n"
+        "11\n4.5\n21\n5.5\n40\n6.5\n50\n90.0\n70\n-3\n90\n70000\n"
+        "160\n5000000000\n280\n-56\n290\n1\n310\n0102AB\n330\n1F\n340\n2B\n"
+        "350\n2C\n360\n2D\n370\n-1\n100\nAcDbFooBar2\n3\n\n1\nlast\n"
+        "0\nENDSEC\n0\nEOF\n";
+  static const Dwg_Version_Type versions[]
+      = { R_2000, R_2004, R_2007, R_2018 };
+  char dxf[1024];
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Object *obj;
+  Dwg_Object_PROXY_OBJECT *o;
+  Dwg_Resbuf *rbuf = NULL, *rb;
+  int error, n = 0;
+  const int lvl = loglevel;
+
+  failed = 0;
+  snprintf (dxf, sizeof (dxf), fmt, acadver);
+  dat.chain = (unsigned char *)strdup (dxf);
+  if (!dat.chain)
+    {
+      fail ("dxf_proxy_from_dxf: allocation failed");
+      return numfailed ();
+    }
+  dat.size = strlen (dxf);
+  error = dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  obj = first_object (&dwg, DWG_TYPE_PROXY_OBJECT);
+  o = obj && obj->tio.object ? obj->tio.object->tio.PROXY_OBJECT : NULL;
+  if (error >= DWG_ERR_CRITICAL || !o)
+    {
+      fail ("dxf_proxy_from_dxf %s: not imported (error 0x%x)", acadver,
+            error);
+      goto done;
+    }
+  rbuf = dwg_decode_proxy_dxf (obj, &error);
+  for (rb = rbuf; rb; rb = rb->nextrb)
+    n++;
+  // rbuf: 100 1 10 11 40 50 70 90 160 280 290 310 330 340 350 360 370 100 3 1
+  if (!o->from_dxf || o->class_id != 500 || obj->handle.value != 0x2A || error
+      || n != 20 || o->num_objids != 4)
+    fail ("dxf_proxy_from_dxf %s: from_dxf %d, class_id %u, %d groups, %u "
+          "objids, error 0x%x",
+          acadver, o->from_dxf, o->class_id, n, o->num_objids, error);
+  else
+    {
+      const Dwg_Resbuf *r[20];
+      n = 0;
+      for (rb = rbuf; rb; rb = rb->nextrb)
+        r[n++] = rb;
+      if (r[0]->type != 100 || r[2]->type != 10 || r[2]->value.pt[0] != 1.5
+          || r[2]->value.pt[1] != 2.5 || r[2]->value.pt[2] != 3.5
+          || r[3]->type != 11 || r[3]->value.pt[1] != 5.5
+          || r[3]->value.pt[2] != 0.0 || r[4]->value.dbl != 6.5
+          || r[5]->type != 50 || fabs (r[5]->value.dbl - 90.0) > 1e-9
+          || r[6]->value.i16 != -3 || r[7]->value.i32 != 70000
+          || r[8]->value.i64 != 5000000000ULL
+          || (signed char)r[9]->value.i8 != -56 || r[10]->value.i8 != 1
+          || r[11]->type != 310 || r[11]->value.str.size != 3
+          || memcmp (r[11]->value.str.u.data, "\x01\x02\xAB", 3)
+          || r[12]->value.absref != 0x1F || r[13]->value.absref != 0x2B
+          || r[14]->value.absref != 0x2C || r[15]->value.absref != 0x2D
+          || o->objids[0]->handleref.code != 4
+          || o->objids[1]->handleref.code != 5
+          || o->objids[2]->handleref.code != 2
+          || o->objids[3]->handleref.code != 3 || r[16]->type != 370
+          || r[16]->value.i16 != -1 || r[18]->type != 3 || r[19]->type != 1)
+        fail ("dxf_proxy_from_dxf %s: wrong DXF groups", acadver);
+      else
+        {
+          // every data format keeps the groups
+          for (unsigned i = 0; i < 4; i++)
+            {
+              Dwg_Resbuf *rbuf2;
+              BITCODE_RC *data = NULL;
+              BITCODE_BL numbits = 0;
+              if (dwg_proxy_dxf_data (obj, versions[i], &data, &numbits)
+                  || !data || !numbits)
+                fail ("dxf_proxy_from_dxf %s: no data as %s", acadver,
+                      dwg_version_type (versions[i]));
+              free (data);
+              dwg.header.from_version = versions[i];
+              error = dwg_encode_proxy_dxf (obj, rbuf);
+              rbuf2 = dwg_decode_proxy_dxf (obj, NULL);
+              if (error || !proxy_dxf_eq (rbuf, rbuf2))
+                fail ("dxf_proxy_from_dxf %s: other groups as %s", acadver,
+                      dwg_version_type (versions[i]));
+              dwg_free_proxy_dxf (rbuf2);
+            }
+          if (!failed)
+            ok ("dxf_proxy_from_dxf %s: the DXF groups are kept", acadver);
+        }
+    }
+done:
+  dwg_free_proxy_dxf (rbuf);
+  dwg_free (&dwg);
+  free (dat.chain);
+  return numfailed ();
+}
+
+/* The text DXF of a new drawing of VERSION, with room for EXTRA more bytes.
+   To be freed. */
+static unsigned char *
+dxf_new_document (const Dwg_Version_Type version, const size_t extra,
+                  size_t *sizep)
+{
+  Dwg_Data *dwg = dwg_new_Document (version, 0, 0);
+  Bit_Chain dat = { 0 };
+  FILE *fh = tmpfile ();
+  unsigned char *buf = NULL;
+  long size = 0;
+
+  if (dwg && fh)
+    {
+      dat.fh = fh;
+      dat.from_version = dat.version = version;
+      dat.opts = dwg->opts;
+      if (dwg_write_dxf (&dat, dwg) < DWG_ERR_CRITICAL)
+        size = ftell (fh);
+    }
+  if (dwg)
+    {
+      dwg_free (dwg);
+      free (dwg);
+    }
+  if (size > 0)
+    buf = (unsigned char *)calloc (1, (size_t)size + extra + 1);
+  if (buf)
+    {
+      rewind (fh);
+      if (fread (buf, 1, (size_t)size, fh) != (size_t)size)
+        {
+          free (buf);
+          buf = NULL;
+        }
+      *sizep = (size_t)size;
+    }
+  if (fh)
+    fclose (fh);
+  return buf;
+}
+
+/* Append TEXT to the SECTION of the text DXF in BUF, which has room for it.
+ */
+static int
+dxf_section_append (unsigned char *buf, size_t *sizep, const char *section,
+                    const char *text)
+{
+  const size_t len = strlen (text);
+  char *p = strstr ((char *)buf, section);
+
+  p = p ? strstr (p, "  0\r\nENDSEC") : NULL;
+  if (!p)
+    return 0;
+  memmove (p + len, p, *sizep - (size_t)(p - (char *)buf) + 1);
+  memcpy (p, text, len);
+  *sizep += len;
+  return 1;
+}
+
+/* GH #1635: a DXF until r2007 has the GEODATA in the layout of class version
+   1: the mesh points at 12 and 13, and the civil data after the faces, whose
+   14 is no mesh point. It needs the class version 1 at 90 then, and is read
+   back with the same mesh. */
+static int
+test_dxf_geodata_class_version (void)
+{
+  static const char klass[]
+      = "  0\r\nCLASS\r\n  1\r\nGEODATA\r\n  2\r\nAcDbGeoData\r\n  3\r\n"
+        "ObjectDBX Classes\r\n 90\r\n4095\r\n "
+        "91\r\n1\r\n280\r\n0\r\n281\r\n0\r\n";
+  static const char geodata[]
+      = "  0\r\nGEODATA\r\n  5\r\n2A0\r\n330\r\n0\r\n100\r\nAcDbGeoData\r\n"
+        " 90\r\n2\r\n330\r\n1F\r\n 70\r\n1\r\n 10\r\n1.0\r\n 20\r\n2.0\r\n"
+        " 30\r\n0.0\r\n 11\r\n100.0\r\n 21\r\n200.0\r\n 31\r\n0.0\r\n"
+        " 40\r\n1.0\r\n 91\r\n6\r\n 41\r\n1.0\r\n 92\r\n6\r\n"
+        "210\r\n0.0\r\n220\r\n0.0\r\n230\r\n1.0\r\n 12\r\n-0.6\r\n "
+        "22\r\n0.8\r\n"
+        " 95\r\n1\r\n141\r\n1.0\r\n294\r\n0\r\n142\r\n0.0\r\n143\r\n0.0\r\n"
+        "301\r\nCS\r\n302\r\nRSS\r\n305\r\n\r\n306\r\n\r\n307\r\n\r\n"
+        " 93\r\n2\r\n 13\r\n1.0\r\n 23\r\n2.0\r\n 14\r\n3.0\r\n 24\r\n4.0\r\n"
+        " 13\r\n5.0\r\n 23\r\n6.0\r\n 14\r\n7.0\r\n 24\r\n8.0\r\n"
+        " 96\r\n1\r\n 97\r\n0\r\n 98\r\n1\r\n 99\r\n0\r\n";
+  const int lvl = loglevel;
+  Dwg_Data dwg = { 0 }, dwg2 = { 0 };
+  Bit_Chain dat = { 0 }, out = { 0 };
+  Dwg_Object *obj;
+  Dwg_Object_GEODATA *o;
+  char code[128], line[128];
+  int error, in_geo = 0, civil = 0, version = 0, n[3] = { 0, 0, 0 };
+  long size = 0;
+  FILE *fh = tmpfile ();
+
+  failed = 0;
+  dat.chain = dxf_new_document (R_2010, sizeof (klass) + sizeof (geodata),
+                                &dat.size);
+  loglevel = lvl;
+  if (!dat.chain || !fh
+      || !dxf_section_append (dat.chain, &dat.size, "\nCLASSES\r\n", klass)
+      || !dxf_section_append (dat.chain, &dat.size, "\nOBJECTS\r\n", geodata))
+    {
+      fail ("dxf_geodata: cannot create drawing or file");
+      free (dat.chain);
+      return numfailed ();
+    }
+  error = dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  free (dat.chain);
+  obj = first_object (&dwg, DWG_TYPE_GEODATA);
+  o = obj && obj->tio.object ? obj->tio.object->tio.GEODATA : NULL;
+  if (error >= DWG_ERR_CRITICAL || !o)
+    fail ("dxf_geodata: not imported (error 0x%x)", error);
+  else if (o->ref_pt.x != 100.0 || o->ref_pt.y != 200.0
+           || o->north_dir.x != -0.6 || o->north_dir.y != 0.8
+           || o->num_geomesh_pts != 2)
+    fail ("dxf_geodata: ref_pt (%g, %g), north_dir (%g, %g), %u mesh points",
+          o->ref_pt.x, o->ref_pt.y, o->north_dir.x, o->north_dir.y,
+          (unsigned)o->num_geomesh_pts);
+  else
+    {
+      out.fh = fh;
+      out.from_version = dwg.header.from_version;
+      out.version = dwg.header.version = R_2000;
+      out.opts = dwg.opts;
+      error = dwg_write_dxf (&out, &dwg);
+      loglevel = lvl;
+      if (error >= DWG_ERR_CRITICAL)
+        fail ("dxf_geodata: dwg_write_dxf 0x%x", error);
+    }
+  dwg_free (&dwg);
+  loglevel = lvl;
+  size = ftell (fh);
+  rewind (fh);
+  while (fgets (code, sizeof (code), fh) && fgets (line, sizeof (line), fh))
+    {
+      const int c = atoi (code);
+      line[strcspn (line, "\r\n")] = '\0';
+      if (c == 0)
+        in_geo = !strcmp (line, "GEODATA");
+      else if (!in_geo)
+        continue;
+      else if (c == 90)
+        version = atoi (line);
+      else if (c == 3 && !strcmp (line, "CIVIL3D_DATA_BEGIN"))
+        civil = 1;
+      else if (!civil && c >= 12 && c <= 14)
+        n[c - 12]++;
+    }
+  if (!numfailed () && (version != 1 || n[0] != 2 || n[1] != 2 || n[2]))
+    fail ("dxf_geodata: class version %d with %d, %d, %d mesh points at 12, "
+          "13, 14, expected 1 with 2, 2, 0",
+          version, n[0], n[1], n[2]);
+  // and back
+  rewind (fh);
+  memset (&dat, 0, sizeof (dat));
+  dat.chain = size > 0 ? (unsigned char *)calloc (1, (size_t)size + 1) : NULL;
+  if (!numfailed () && dat.chain
+      && fread (dat.chain, 1, (size_t)size, fh) == (size_t)size)
+    {
+      dat.size = (size_t)size;
+      error = dwg_read_dxf (&dat, &dwg2);
+      loglevel = lvl;
+      obj = first_object (&dwg2, DWG_TYPE_GEODATA);
+      o = obj && obj->tio.object ? obj->tio.object->tio.GEODATA : NULL;
+      if (error >= DWG_ERR_CRITICAL || !o)
+        fail ("dxf_geodata: class version 1 not imported (error 0x%x)", error);
+      else if (o->class_version != 1 || o->num_geomesh_pts != 2
+               || !o->geomesh_pts || o->geomesh_pts[1].source_pt.x != 5.0
+               || o->geomesh_pts[1].dest_pt.y != 8.0
+               || o->num_geomesh_faces != 1)
+        fail ("dxf_geodata: class version %u with %u mesh points, %u faces",
+              (unsigned)o->class_version, (unsigned)o->num_geomesh_pts,
+              (unsigned)o->num_geomesh_faces);
+      else if (o->ref_pt.x != 100.0 || o->ref_pt2d.x != 200.0
+               || fabs (o->north_dir_angle_rad - atan2 (-0.6, 0.8)) > 1e-9)
+        fail ("dxf_geodata: ref_pt (%g, %g), ref_pt2d.x %g, north angle %g",
+              o->ref_pt.x, o->ref_pt.y, o->ref_pt2d.x, o->north_dir_angle_rad);
+      dwg_free (&dwg2);
+      loglevel = lvl;
+    }
+  else if (!numfailed ())
+    fail ("dxf_geodata: no DXF written");
+  free (dat.chain);
+  fclose (fh);
+  if (!numfailed ())
+    ok ("dxf_geodata: class version 1 until r2007");
   return numfailed ();
 }
 
@@ -3319,6 +5127,287 @@ test_dxf_header_angbase (void)
         dwg_free (&dwg);
         loglevel = lvl;
       }
+  return numfailed ();
+}
+
+/* The number of objects which share their handle with an earlier object. */
+static int
+duplicate_handles (const Dwg_Data *dwg)
+{
+  int dups = 0;
+  for (BITCODE_BL i = 1; i < dwg->num_objects; i++)
+    for (BITCODE_BL j = 0; j < i; j++)
+      if (dwg->object[i].handle.value == dwg->object[j].handle.value)
+        {
+          dups++;
+          break;
+        }
+  return dups;
+}
+
+/* The importer adds objects which the DXF does not have: the *Model_Space
+   BLOCK_HEADER, the BLOCK_CONTROL and the table controls of a r12 DXF, the
+   VX_TABLE_RECORD of a VIEWPORT. They took 1, 1F and the handles after the
+   $HANDSEED or after the last object, also when an object of the DXF has
+   such a handle. With two objects for a handle the object map of the
+   written DWG was not readable, and all entities were lost. GH #1641 */
+static int
+test_dxf_low_handles (void)
+{
+#  define LOW_HANDLES_LINE(hdl)                                               \
+    "  0\nLINE\n  5\n" hdl "\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"         \
+    " 11\n1.0\n 21\n1.0\n 31\n0.0\n"
+  // a VPORT with 1, a LAYER with 1F and a $HANDSEED below the LINEs
+  static const char r12[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n"
+        "  9\n$HANDLING\n 70\n     1\n  9\n$HANDSEED\n  5\n2\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nTABLES\n"
+        "  0\nTABLE\n  2\nVPORT\n 70\n     1\n"
+        "  0\nVPORT\n  5\n1\n  2\n*ACTIVE\n 70\n     0\n  0\nENDTAB\n"
+        "  0\nTABLE\n  2\nLTYPE\n 70\n     1\n"
+        "  0\nLTYPE\n  5\n2\n  2\nCONTINUOUS\n 70\n     0\n  3\nSolid line\n"
+        " 72\n    65\n 73\n     0\n 40\n0.0\n  0\nENDTAB\n"
+        "  0\nTABLE\n  2\nLAYER\n 70\n     1\n"
+        "  0\nLAYER\n  5\n1F\n  2\n0\n 70\n     0\n 62\n     7\n"
+        "  6\nCONTINUOUS\n  0\nENDTAB\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n" LOW_HANDLES_LINE ("20")
+            LOW_HANDLES_LINE ("21") "  0\nENDSEC\n  0\nEOF\n";
+  // no $HANDSEED: the VX of the VIEWPORT is added before the LINEs are read
+  static const char r14[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1014\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nVIEWPORT\n  5\n100\n  8\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n"
+        " 40\n1.0\n 41\n1.0\n 68\n     1\n 69\n     1\n" LOW_HANDLES_LINE ("1")
+            LOW_HANDLES_LINE ("2") "  0\nENDSEC\n  0\nEOF\n";
+#  undef LOW_HANDLES_LINE
+  static const struct
+  {
+    const char *name;
+    const char *dxf;
+    size_t size;
+    Dwg_Version_Type version;
+    // the DXF objects keep their handles
+    Dwg_Object_Type types[4];
+    BITCODE_RLL handles[4];
+  } tests[] = {
+    { "r12 as r2000",
+      r12,
+      sizeof (r12) - 1,
+      R_2000,
+      { DWG_TYPE_VPORT, DWG_TYPE_LAYER, DWG_TYPE_LINE, DWG_TYPE_LINE },
+      { 1, 0x1F, 0x20, 0x21 } },
+    { "r12 as r2018",
+      r12,
+      sizeof (r12) - 1,
+      R_2018,
+      { DWG_TYPE_VPORT, DWG_TYPE_LAYER, DWG_TYPE_LINE, DWG_TYPE_LINE },
+      { 1, 0x1F, 0x20, 0x21 } },
+    { "r14 VIEWPORT as r2000",
+      r14,
+      sizeof (r14) - 1,
+      R_2000,
+      { DWG_TYPE_VIEWPORT, DWG_TYPE_LINE, DWG_TYPE_LINE, DWG_TYPE_LINE },
+      { 0x100, 1, 2, 2 } },
+  };
+  const char *dwgfile = "dxf_low_handles.dwg";
+  const int lvl = is_make_silent () ? 0 : 2; // the readers reset it
+
+  failed = 0;
+  loglevel = lvl;
+  for (unsigned t = 0; t < sizeof (tests) / sizeof (tests[0]); t++)
+    {
+      Dwg_Data dwg = { 0 };
+      Dwg_Data dwg2 = { 0 };
+      Bit_Chain dat = { 0 };
+      int error, dups, kept = 0, lines = 0;
+
+      dat.chain = (unsigned char *)strdup (tests[t].dxf);
+      dat.size = tests[t].size;
+      dwg.header.version = tests[t].version;
+      error = dwg_read_dxf (&dat, &dwg);
+      loglevel = lvl;
+      free (dat.chain);
+      if (error >= DWG_ERR_CRITICAL)
+        {
+          fail ("dxf_low_handles %s: dwg_read_dxf 0x%x", tests[t].name, error);
+          dwg_free (&dwg);
+          continue;
+        }
+      dups = duplicate_handles (&dwg);
+      for (unsigned k = 0; k < 4; k++)
+        for (BITCODE_BL i = 0; i < dwg.num_objects; i++)
+          if (dwg.object[i].handle.value == tests[t].handles[k]
+              && dwg.object[i].fixedtype == tests[t].types[k])
+            {
+              kept++;
+              break;
+            }
+      if (dups || kept != 4)
+        fail ("dxf_low_handles %s: %d objects with the handle of another "
+              "object, %d of 4 DXF handles kept",
+              tests[t].name, dups, kept);
+      else
+        ok ("dxf_low_handles %s: unique handles", tests[t].name);
+
+      dwg.header.version = tests[t].version;
+      unlink (dwgfile);
+      error = dwg_write_file (dwgfile, &dwg);
+      dwg_free (&dwg);
+      if (error < DWG_ERR_CRITICAL)
+        error = dwg_read_file (dwgfile, &dwg2);
+      loglevel = lvl;
+      unlink (dwgfile);
+      for (BITCODE_BL i = 0; i < dwg2.num_objects; i++)
+        if (dwg2.object[i].fixedtype == DWG_TYPE_LINE)
+          lines++;
+      dups = duplicate_handles (&dwg2);
+      if (error >= DWG_ERR_CRITICAL || dups || lines != 2)
+        fail ("dxf_low_handles %s: DWG error 0x%x, %d objects with the "
+              "handle of another object, %d of 2 LINEs",
+              tests[t].name, error, dups, lines);
+      else
+        ok ("dxf_low_handles %s: DWG with unique handles", tests[t].name);
+      dwg_free (&dwg2);
+    }
+  return numfailed ();
+}
+
+/* A failed entity is dropped, and the import goes on. Its layer name, which
+   is resolved at the end, must be dropped with it: the index of the entity
+   is the one of the next object, or of none. */
+static int
+test_dxf_dropped_entity_names (void)
+{
+  static const char dxf[]
+      = "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nBLOCKS\n  0\nBLOCK\n  2\nB1\n 20\n0\n"
+        "  0\nLINE\n  8\n0\n 10\n0\n"
+        "  0\nINSERT\n  8\nNOLAYER\n 66\n1\n  2\nB1\n 10\n1\n 20\n1\n 70\n3\n"
+        " 71\n4\n \n  1\nAcParallelConstrainthello\n 50\n30\n210\n0\n220\n0\n"
+        "230\n-1\n  0\nENDSEC\n  0\nEOF\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Object *line;
+  const int lvl = loglevel;
+
+  failed = 0;
+  dat.chain = (unsigned char *)strdup (dxf);
+  if (!dat.chain)
+    {
+      fail ("dxf_dropped_entity_names: allocation failed");
+      return numfailed ();
+    }
+  dat.size = strlen (dxf);
+  dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  line = first_object (&dwg, DWG_TYPE_LINE);
+  if (first_object (&dwg, DWG_TYPE_INSERT)
+      || first_object (&dwg, DWG_TYPE_MINSERT) || !line
+      || dwg_find_tablehandle (&dwg, "NOLAYER", "LAYER"))
+    fail ("dxf_dropped_entity_names: %s",
+          line ? "the failed INSERT or its layer is kept"
+               : "the LINE before the failed INSERT is lost");
+  else
+    ok ("dxf_dropped_entity_names: no names of a dropped entity");
+  dwg_free (&dwg);
+  free (dat.chain);
+  return numfailed ();
+}
+
+/* The BLOCK of a DXF without handles takes its BLOCK_HEADER by name. A
+   corrupt BLOCK_CONTROL entry with the handle of the BLOCK itself is no
+   BLOCK_HEADER: the smaller BLOCK must not be written as one. */
+static int
+test_dxf_block_no_block_header (void)
+{
+  static const char dxf[]
+      = "0\nSECTION\n2\nTABLES\n2\nBLOCK_RECORD\n5\n1\n0\nBLOCK_"
+        "RECORD\n5\n1E\n"
+        "100\nAcDbBlockTableRecordfffffffffffffffffffffffffffffffffffffffffff"
+        "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "ffffffff\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\n"
+        "*Paper_Space\n0\n5\n1D\n";
+  Dwg_Data dwg = { 0 };
+  Bit_Chain dat = { 0 };
+  Dwg_Object *obj, *owner;
+  const int lvl = loglevel;
+
+  failed = 0;
+  dat.chain = (unsigned char *)strdup (dxf);
+  if (!dat.chain)
+    {
+      fail ("dxf_block_no_block_header: allocation failed");
+      return numfailed ();
+    }
+  dat.size = strlen (dxf);
+  dwg_read_dxf (&dat, &dwg);
+  loglevel = lvl;
+  obj = first_object (&dwg, DWG_TYPE_BLOCK);
+  owner = obj && obj->tio.entity->ownerhandle
+              ? dwg_ref_object (&dwg, obj->tio.entity->ownerhandle)
+              : NULL;
+  if (owner && owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
+    fail ("dxf_block_no_block_header: the BLOCK is owned by a %s",
+          owner->name);
+  else
+    ok ("dxf_block_no_block_header: no other object as BLOCK_HEADER");
+  dwg_free (&dwg);
+  free (dat.chain);
+  return numfailed ();
+}
+
+/* The POLYLINE of the last VERTEX of one DXF is not the one of the first
+   VERTEX of the next DXF: there is no object with its index, or another. */
+static int
+test_dxf_polyline_of_previous_dxf (void)
+{
+#  define DXF_R12_HEAD                                                          \
+  "  0\nSECTION\n  2\nHEADER\n  9\n$ACADVER\n  1\nAC1009\n"                   \
+  "999\nPadding for a valid minimal DXF fixture, which needs 256 bytes.\n"    \
+  "999\nPadding for a valid minimal DXF fixture, which needs 256 bytes.\n"    \
+  "  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n"
+#  define DXF_LINE "  0\nLINE\n  8\n0\n 10\n0\n 20\n0\n 11\n1\n 21\n1\n"
+  static const char *const dxf[] = {
+    // ends with a VERTEX
+    DXF_R12_HEAD DXF_LINE DXF_LINE DXF_LINE DXF_LINE DXF_LINE DXF_LINE
+        DXF_LINE DXF_LINE "  0\nPOLYLINE\n  8\n0\n 66\n1\n 40\n2.0\n 41\n3.0\n"
+                          "  0\nVERTEX\n  8\n0\n 10\n0\n 20\n0\n"
+                          "  0\nENDSEC\n  0\nEOF\n",
+    // starts with a VERTEX
+    DXF_R12_HEAD "  0\nVERTEX\n  8\n0\n 10\n0\n 20\n0\n  0\nENDSEC\n  0\nEOF\n"
+  };
+#  undef DXF_LINE
+#  undef DXF_R12_HEAD
+  const int lvl = loglevel;
+  double width[2] = { -1.0, -1.0 };
+
+  failed = 0;
+  for (int i = 0; i < 2; i++)
+    {
+      Dwg_Data dwg = { 0 };
+      Bit_Chain dat = { 0 };
+      Dwg_Object *obj;
+      dat.chain = (unsigned char *)strdup (dxf[i]);
+      if (!dat.chain)
+        {
+          fail ("dxf_polyline_of_previous_dxf: allocation failed");
+          return numfailed ();
+        }
+      dat.size = strlen (dxf[i]);
+      dwg_read_dxf (&dat, &dwg);
+      loglevel = lvl;
+      obj = first_object (&dwg, DWG_TYPE_VERTEX_2D);
+      if (obj)
+        width[i] = obj->tio.entity->tio.VERTEX_2D->start_width;
+      dwg_free (&dwg);
+      free (dat.chain);
+    }
+  if (width[0] != 2.0 || width[1] != 0.0)
+    fail ("dxf_polyline_of_previous_dxf: VERTEX start_width %f, and %f in "
+          "the next DXF",
+          width[0], width[1]);
+  else
+    ok ("dxf_polyline_of_previous_dxf: no width of a previous POLYLINE");
   return numfailed ();
 }
 
@@ -3951,7 +6040,7 @@ test_dxf_count_resets (void)
                 else if (o->points[0].x != 1.0 || o->points[2].x != 3.0)
                   fail ("dxf_count_resets: LEADEROBJECTCONTEXTDATA."
                         "points overwritten after the second 70");
-                if (o->x_direction.z != 1.0 || o->b290 != 1)
+                if (o->x_direction.z != 1.0 || o->hookline_dir != 1)
                   fail ("dxf_count_resets: LEADEROBJECTCONTEXTDATA body "
                         "misread after the second 70");
                 break;
@@ -4663,7 +6752,238 @@ test_roundtrip_data (const Dwg_Version_Type version, const bool dxf)
     ok ("roundtrip %s: the round-trip data is read back", what);
   return numfailed ();
 }
+
+/* GH #1659: a HATCH is not limited to 10000 boundary paths, nor a checked
+   REPEAT to 20000 items. The decoder refuses a count the object cannot
+   hold, the DXF importer a count the input cannot hold, and the writers
+   only a count no object can hold. A HATCH with 20001 paths must survive
+   the DXF import, the DXF export, and the DWG write and read. */
+static int
+test_hatch_many_paths (void)
+{
+  static const char corrupt[]
+      = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n0\nENDSEC\n"
+        "0\nSECTION\n2\nENTITIES\n"
+        "0\nHATCH\n5\n2E\n100\nAcDbEntity\n8\n0\n100\nAcDbHatch\n"
+        "10\n0.0\n20\n0.0\n30\n0.0\n210\n0.0\n220\n0.0\n230\n1.0\n"
+        "2\nSOLID\n70\n1\n71\n0\n91\n4000000\n"
+        "92\n3\n72\n0\n73\n1\n93\n3\n10\n0.0\n20\n0.0\n10\n0.5\n20\n0.0\n"
+        "10\n0.0\n20\n0.5\n97\n0\n75\n1\n76\n1\n98\n1\n10\n0.0\n20\n0.0\n"
+        "0\nENDSEC\n0\nEOF\n";
+  const unsigned npaths = 20001;
+  const char *dwgfile = "hatch_many_paths.dwg";
+  Dwg_Data dwg = { 0 };
+  Dwg_Data dwg2 = { 0 };
+  Dwg_Data *doc;
+  Bit_Chain dat = { 0 };
+  Dwg_Object *obj;
+  Dwg_Entity_HATCH *o;
+  Dwg_HATCH_Path *paths;
+  const Dwg_Object *none[1] = { NULL };
+  char codebuf[80], value[256], entity[32] = "";
+  char *buf, *p;
+  unsigned i, num_91 = 0, num_92 = 0, num_75 = 0;
+  int error;
+  FILE *fh;
+
+  failed = 0;
+  // a count which the input cannot hold is refused, before it is allocated
+  dat.chain = (unsigned char *)strdup (corrupt);
+  dat.size = sizeof (corrupt) - 1;
+  dwg_read_dxf (&dat, &dwg);
+  obj = first_object (&dwg, DWG_TYPE_HATCH);
+  if (obj && obj->tio.entity->tio.HATCH->num_paths)
+    fail ("hatch_many_paths: accepted %u paths in a DXF of %u bytes",
+          (unsigned)obj->tio.entity->tio.HATCH->num_paths, (unsigned)dat.size);
+  dwg_free (&dwg);
+  free (dat.chain);
+
+  buf = (char *)malloc (1024 + (size_t)npaths * 128);
+  if (!buf)
+    {
+      fail ("hatch_many_paths: out of memory");
+      return numfailed ();
+    }
+  p = buf;
+  p += sprintf (p,
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n0\nENDSEC\n"
+                "0\nSECTION\n2\nENTITIES\n"
+                "0\nHATCH\n5\n2E\n100\nAcDbEntity\n8\n0\n100\nAcDbHatch\n"
+                "10\n0.0\n20\n0.0\n30\n0.0\n210\n0.0\n220\n0.0\n230\n1.0\n"
+                "2\nSOLID\n70\n1\n71\n0\n91\n%u\n",
+                npaths);
+  // small closed triangles
+  for (i = 0; i < npaths; i++)
+    {
+      const unsigned x = i % 200, y = i / 200;
+      p += sprintf (p,
+                    "92\n3\n72\n0\n73\n1\n93\n3\n10\n%u.0\n20\n%u.0\n"
+                    "10\n%u.5\n20\n%u.0\n10\n%u.0\n20\n%u.5\n97\n0\n",
+                    x, y, x, y, x, y);
+    }
+  p += sprintf (p, "75\n1\n76\n1\n98\n1\n10\n0.0\n20\n0.0\n"
+                   "0\nENDSEC\n0\nEOF\n");
+  memset (&dwg, 0, sizeof (dwg));
+  memset (&dat, 0, sizeof (dat));
+  dat.chain = (unsigned char *)buf;
+  dat.size = (size_t)(p - buf);
+  error = dwg_read_dxf (&dat, &dwg);
+  free (buf);
+  obj = first_object (&dwg, DWG_TYPE_HATCH);
+  o = obj ? obj->tio.entity->tio.HATCH : NULL;
+  if (error >= DWG_ERR_CRITICAL || !o || o->num_paths != npaths || !o->paths)
+    fail ("hatch_many_paths: imported %u of %u paths, error 0x%x",
+          o ? (unsigned)o->num_paths : 0, npaths, error);
+  dwg_free (&dwg);
+
+  // the writers, with a complete drawing
+  doc = dwg_new_Document (R_2000, 0, 0);
+  if (!doc)
+    {
+      fail ("hatch_many_paths: cannot create drawing");
+      return numfailed ();
+    }
+  o = dwg_add_HATCH (
+      dwg_model_space_object (doc)->tio.object->tio.BLOCK_HEADER, 1, "SOLID",
+      false, 0, none);
+  paths = (Dwg_HATCH_Path *)calloc (npaths, sizeof (Dwg_HATCH_Path));
+  fh = tmpfile ();
+  if (!o || !paths || !fh)
+    {
+      fail ("hatch_many_paths: cannot create the HATCH");
+      if (fh)
+        fclose (fh);
+      free (paths);
+      dwg_free (doc);
+      free (doc);
+      return numfailed ();
+    }
+  for (i = 0; i < npaths; i++)
+    {
+      Dwg_HATCH_PolylinePath *pts = (Dwg_HATCH_PolylinePath *)calloc (
+          3, sizeof (Dwg_HATCH_PolylinePath));
+      paths[i].parent = o;
+      paths[i].flag = 3;
+      paths[i].closed = 1;
+      paths[i].polyline_paths = pts;
+      if (!pts)
+        continue;
+      paths[i].num_segs_or_paths = 3;
+      pts[0].point.x = pts[2].point.x = i % 200;
+      pts[0].point.y = pts[1].point.y = i / 200;
+      pts[1].point.x = i % 200 + 0.5;
+      pts[2].point.y = i / 200 + 0.5;
+      pts[0].parent = pts[1].parent = pts[2].parent = &paths[i];
+    }
+  free (o->paths);
+  o->paths = paths;
+  o->num_paths = npaths;
+  o->style = 1;
+  o->pattern_type = 1;
+
+  memset (&dat, 0, sizeof (dat));
+  dat.fh = fh;
+  dat.from_version = doc->header.from_version;
+  dat.version = R_2000;
+  error = dwg_write_dxf (&dat, doc);
+  if (error >= DWG_ERR_CRITICAL)
+    fail ("hatch_many_paths: dwg_write_dxf failed 0x%x", error);
+  rewind (fh);
+  while (fgets (codebuf, sizeof (codebuf), fh)
+         && fgets (value, sizeof (value), fh))
+    {
+      const int code = atoi (codebuf);
+      value[strcspn (value, "\r\n")] = '\0';
+      if (code == 0)
+        {
+          strncpy (entity, value, sizeof (entity) - 1);
+          entity[sizeof (entity) - 1] = '\0';
+        }
+      else if (strcmp (entity, "HATCH"))
+        continue;
+      else if (code == 91)
+        num_91 = (unsigned)atoi (value);
+      else if (code == 92)
+        num_92++;
+      else if (code == 75)
+        num_75++;
+    }
+  fclose (fh);
+  if (num_91 != npaths || num_92 != npaths || num_75 != 1)
+    fail ("hatch_many_paths: DXF with 91 = %u, %u paths and %u style, "
+          "expected %u paths",
+          num_91, num_92, num_75, npaths);
+
+  error = dwg_write_file (dwgfile, doc);
+  dwg_free (doc);
+  free (doc);
+  if (error >= DWG_ERR_CRITICAL)
+    {
+      fail ("hatch_many_paths: dwg_write_file 0x%x", error);
+      unlink (dwgfile);
+      return numfailed ();
+    }
+  error = dwg_read_file (dwgfile, &dwg2);
+  unlink (dwgfile);
+  obj = first_object (&dwg2, DWG_TYPE_HATCH);
+  o = obj ? obj->tio.entity->tio.HATCH : NULL;
+  if (error >= DWG_ERR_CRITICAL || !o || o->num_paths != npaths || !o->paths)
+    fail ("hatch_many_paths: DWG with %u of %u paths, error 0x%x",
+          o ? (unsigned)o->num_paths : 0, npaths, error);
+  else
+    {
+      const Dwg_HATCH_Path *path = &o->paths[npaths - 1];
+      if (path->num_segs_or_paths != 3 || !path->polyline_paths
+          || path->polyline_paths[1].point.x != (npaths - 1) % 200 + 0.5
+          || path->polyline_paths[2].point.y != (npaths - 1) / 200 + 0.5)
+        fail ("hatch_many_paths: the last path changed");
+      if (o->style != 1)
+        fail ("hatch_many_paths: style %d != 1", (int)o->style);
+    }
+  dwg_free (&dwg2);
+  if (!numfailed ())
+    ok ("hatch_many_paths: %u paths", npaths);
+  return numfailed ();
+}
 #endif
+
+/* The model and paper space blocks are not in the entries of the block
+   table, but found by their names: for the block of an INSERT. */
+static int
+test_find_space_blocks (void)
+{
+  Dwg_Data *dwg = dwg_new_Document (R_2000, 0, 0);
+  Dwg_Object *ctrl;
+  BITCODE_H ms, ps;
+
+  failed = 0;
+  if (!dwg)
+    {
+      fail ("find_space_blocks: no document");
+      return numfailed ();
+    }
+  ctrl = first_object (dwg, DWG_TYPE_BLOCK_CONTROL);
+  ms = dwg_find_tablehandle (dwg, "*Model_Space", "BLOCK");
+  ps = dwg_find_tablehandle (dwg, "*PAPER_SPACE", "BLOCK");
+  if (!ctrl || !ctrl->tio.object || !ctrl->tio.object->tio.BLOCK_CONTROL)
+    fail ("find_space_blocks: no BLOCK_CONTROL");
+  else
+    {
+      const Dwg_Object_BLOCK_CONTROL *bc = ctrl->tio.object->tio.BLOCK_CONTROL;
+      if (!bc->model_space || !bc->paper_space || ms != bc->model_space
+          || ps != bc->paper_space)
+        fail ("find_space_blocks: *Model_Space " FORMAT_RLLx
+              ", *Paper_Space " FORMAT_RLLx,
+              ms ? ms->absolute_ref : 0, ps ? ps->absolute_ref : 0);
+      else if (dwg_find_tablehandle (dwg, "*Paper_Space0", "BLOCK"))
+        fail ("find_space_blocks: found a *Paper_Space0");
+      else
+        ok ("find_space_blocks: both spaces are found by name");
+    }
+  dwg_free (dwg);
+  free (dwg);
+  return numfailed ();
+}
 
 int
 main (int argc, char *argv[])
@@ -4696,15 +7016,28 @@ main (int argc, char *argv[])
 #endif
 #ifndef DISABLE_DXF
   error += test_dxf_union_selectors ();
+  error += test_dxf_no_header ();
+  error += test_dxf_preR13_upconvert ();
+  error += test_dxf_preR13_polylines ();
   error += test_dxf_empty_xdata_string ();
   error += test_dxf_xrecord_refs ();
+  error += test_dxf_xrecord_payload_groups ();
   error += test_dxf_sat_v1 ();
   error += test_dxf_spline_tolerances ();
   error += test_attrib_lock_flags ();
   error += test_dxf_solid_elevation ();
   error += test_preR13_dxf_blocks_to_r2000 ();
+  error += test_preR13_default_extrusion ();
+  error += test_preR13_extrusion_opts ();
+  error += test_dxf_preR13_minsert ();
+  error += test_dxf_inherit_polyline_widths ();
   error += test_lwpolyline_to_preR13 ();
+  error += test_polyline_3d_to_preR13 ();
   error += test_lwpolyline_to_preR13_dxf ();
+  error += test_dxf_dictionary_empty_item ();
+  error += test_preR13_dxf_entities ();
+  error += test_preR13_dxf_optional_fields ();
+  error += test_preR13_dxf_tables ();
   error += test_write_solid_trace_elevation ();
   error += test_dxf_write_file ();
   error += test_incomplete_block_header ();
@@ -4724,13 +7057,25 @@ main (int argc, char *argv[])
   error += test_roundtrip_data (R_2010, false);
   error += test_roundtrip_data (R_2013, false);
   error += test_roundtrip_data (R_2000, true);
+  error += test_hatch_many_paths ();
   error += test_dxf_eed_binary ();
   error += test_dxf_integer_padding ();
   error += test_dxf_reused_modelspace_error ();
   error += test_dxf_eval_node_missing_handle ();
   error += test_dxf_oleclient_ownership ();
+  error += test_dxf_spline_grouped_weights ();
   error += test_dxf_proxy_entity ();
+  error += test_dxf_proxy_from_dxf ("AC1015");
+  error += test_dxf_proxy_from_dxf ("AC1032");
+  error += test_dxf_fields_in_order ();
+  error += test_dxf_proxy_entity_from_dxf ();
+  error += test_dxf_geodata_class_version ();
+  error += test_find_space_blocks ();
   error += test_dxf_header_angbase ();
+  error += test_dxf_low_handles ();
+  error += test_dxf_dropped_entity_names ();
+  error += test_dxf_block_no_block_header ();
+  error += test_dxf_polyline_of_previous_dxf ();
 #endif
 #ifndef DISABLE_JSON
   error += test_json_sab_size ();
@@ -4744,6 +7089,7 @@ main (int argc, char *argv[])
 #endif
   error += test_names ();
   error += test_api_version ();
+  error += test_duplicate_handle_r2018 ();
 
 #ifndef DISABLE_DXF
   for (; dxf < 2; dxf++)
