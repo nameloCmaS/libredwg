@@ -33088,11 +33088,15 @@ BD,	DXF 50
 2RD,	DXF 11
 @item enable_context
 B,	DXF 290
-@item unknown_bs1
-BS
-@item unknown_bs2
-BS
+@item context_num_reactors
+BL
+@item context_is_xdic_missing
+B
+@item context_has_ds_data
+B
 @item context_owner
+H
+@item context_xdicobjhandle
 H
 @item context
 Dwg_Object_MTEXTOBJECTCONTEXTDATA

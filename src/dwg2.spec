@@ -4438,15 +4438,32 @@ DWG_OBJECT (MTEXTATTRIBUTEOBJECTCONTEXTDATA)
   if (FIELD_VALUE (enable_context))
     {
       // The context data of the embedded MTEXT, an MTEXTOBJECTCONTEXTDATA
-      // after two 0, with a null owner (GH #1685). Verified with
+      // after its common data, with a null owner (GH #1685). Verified with
       // acadrust issue177/annotative_2018.dwg and ODA's DXF of it.
       DXF { VALUE_TFF ("Embedded Object", 101); }
 #ifndef IS_DXF
-      FIELD_BS (unknown_bs1, 0);
-      FIELD_BS (unknown_bs2, 0);
+      ENCODER
+      {
+        FIELD_VALUE (context_num_reactors) = 0;
+        FIELD_VALUE (context_is_xdic_missing) = 1;
+        FIELD_VALUE (context_has_ds_data) = 0;
+      }
+      FIELD_BL (context_num_reactors, 0);
+      SINCE (R_2004)
+      {
+        FIELD_B (context_is_xdic_missing, 0);
+      }
+      SINCE (R_2013)
+      {
+        FIELD_B (context_has_ds_data, 0);
+      }
 #endif
       // after the scale of the object in the handle stream
       FIELD_HANDLE (context_owner, 4, 0);
+      PRE (R_2004)
+      {
+        FIELD_HANDLE (context_xdicobjhandle, 3, 0);
+      }
 #ifdef IS_JSON
       KEY (context);
       HASH;

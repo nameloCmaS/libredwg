@@ -63108,12 +63108,65 @@ static int test_MTEXTATTRIBUTEOBJECTCONTEXTDATA (const Dwg_Object *obj)
         fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context [Dwg_Object_MTEXTOBJECTCONTEXTDATA]");
   }
   {
+    BITCODE_B context_has_ds_data;
+    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_has_ds_data", &context_has_ds_data, NULL)
+        && context_has_ds_data == mtextattributeobjectcontextdata->context_has_ds_data)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_has_ds_data [B] " FORMAT_B " != " FORMAT_B "", mtextattributeobjectcontextdata->context_has_ds_data, context_has_ds_data);
+    context_has_ds_data++;
+    if (dwg_dynapi_entity_set_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_has_ds_data", &context_has_ds_data, 0)
+        && context_has_ds_data == mtextattributeobjectcontextdata->context_has_ds_data)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_has_ds_data [B] set+1 " FORMAT_B " != " FORMAT_B "", mtextattributeobjectcontextdata->context_has_ds_data, context_has_ds_data);
+    mtextattributeobjectcontextdata->context_has_ds_data--;
+  }
+  {
+    BITCODE_B context_is_xdic_missing;
+    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_is_xdic_missing", &context_is_xdic_missing, NULL)
+        && context_is_xdic_missing == mtextattributeobjectcontextdata->context_is_xdic_missing)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_is_xdic_missing [B] " FORMAT_B " != " FORMAT_B "", mtextattributeobjectcontextdata->context_is_xdic_missing, context_is_xdic_missing);
+    context_is_xdic_missing++;
+    if (dwg_dynapi_entity_set_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_is_xdic_missing", &context_is_xdic_missing, 0)
+        && context_is_xdic_missing == mtextattributeobjectcontextdata->context_is_xdic_missing)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_is_xdic_missing [B] set+1 " FORMAT_B " != " FORMAT_B "", mtextattributeobjectcontextdata->context_is_xdic_missing, context_is_xdic_missing);
+    mtextattributeobjectcontextdata->context_is_xdic_missing--;
+  }
+  {
+    BITCODE_BL context_num_reactors;
+    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_num_reactors", &context_num_reactors, NULL)
+        && context_num_reactors == mtextattributeobjectcontextdata->context_num_reactors)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_num_reactors [BL] %u != %u", mtextattributeobjectcontextdata->context_num_reactors, context_num_reactors);
+    context_num_reactors++;
+    if (dwg_dynapi_entity_set_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_num_reactors", &context_num_reactors, 0)
+        && context_num_reactors == mtextattributeobjectcontextdata->context_num_reactors)
+      pass ();
+    else
+      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_num_reactors [BL] set+1 %u != %u", mtextattributeobjectcontextdata->context_num_reactors, context_num_reactors);
+    mtextattributeobjectcontextdata->context_num_reactors--;
+  }
+  {
     BITCODE_H context_owner;
     if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_owner", &context_owner, NULL)
         && !memcmp (&context_owner, &mtextattributeobjectcontextdata->context_owner, sizeof (BITCODE_H)))
         pass ();
     else
         fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_owner [H]");
+  }
+  {
+    BITCODE_H context_xdicobjhandle;
+    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "context_xdicobjhandle", &context_xdicobjhandle, NULL)
+        && !memcmp (&context_xdicobjhandle, &mtextattributeobjectcontextdata->context_xdicobjhandle, sizeof (BITCODE_H)))
+        pass ();
+    else
+        fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.context_xdicobjhandle [H]");
   }
   {
     BITCODE_B enable_context;
@@ -63198,36 +63251,6 @@ static int test_MTEXTATTRIBUTEOBJECTCONTEXTDATA (const Dwg_Object *obj)
         pass ();
     else
         fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.scale [H]");
-  }
-  {
-    BITCODE_BS unknown_bs1;
-    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "unknown_bs1", &unknown_bs1, NULL)
-        && unknown_bs1 == mtextattributeobjectcontextdata->unknown_bs1)
-      pass ();
-    else
-      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.unknown_bs1 [BS] %hu != %hu", mtextattributeobjectcontextdata->unknown_bs1, unknown_bs1);
-    unknown_bs1++;
-    if (dwg_dynapi_entity_set_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "unknown_bs1", &unknown_bs1, 0)
-        && unknown_bs1 == mtextattributeobjectcontextdata->unknown_bs1)
-      pass ();
-    else
-      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.unknown_bs1 [BS] set+1 %hu != %hu", mtextattributeobjectcontextdata->unknown_bs1, unknown_bs1);
-    mtextattributeobjectcontextdata->unknown_bs1--;
-  }
-  {
-    BITCODE_BS unknown_bs2;
-    if (dwg_dynapi_entity_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "unknown_bs2", &unknown_bs2, NULL)
-        && unknown_bs2 == mtextattributeobjectcontextdata->unknown_bs2)
-      pass ();
-    else
-      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.unknown_bs2 [BS] %hu != %hu", mtextattributeobjectcontextdata->unknown_bs2, unknown_bs2);
-    unknown_bs2++;
-    if (dwg_dynapi_entity_set_value (mtextattributeobjectcontextdata, "MTEXTATTRIBUTEOBJECTCONTEXTDATA", "unknown_bs2", &unknown_bs2, 0)
-        && unknown_bs2 == mtextattributeobjectcontextdata->unknown_bs2)
-      pass ();
-    else
-      fail ("MTEXTATTRIBUTEOBJECTCONTEXTDATA.unknown_bs2 [BS] set+1 %hu != %hu", mtextattributeobjectcontextdata->unknown_bs2, unknown_bs2);
-    mtextattributeobjectcontextdata->unknown_bs2--;
   }
   if (failed && (is_class_unstable ("MTEXTATTRIBUTEOBJECTCONTEXTDATA") || is_class_debugging ("MTEXTATTRIBUTEOBJECTCONTEXTDATA")))
     {

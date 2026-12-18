@@ -9906,9 +9906,11 @@ typedef struct _dwg_object_MTEXTATTRIBUTEOBJECTCONTEXTDATA
   // MTEXTATTR
   BITCODE_B enable_context;		/*!< DXF 290 */
   // with enable_context, the context data of the embedded MTEXT (DXF 101)
-  BITCODE_BS unknown_bs1;		/*!< 0, DWG only */
-  BITCODE_BS unknown_bs2;		/*!< 0, DWG only */
+  BITCODE_BL context_num_reactors;	/*!< 0, DWG only */
+  BITCODE_B context_is_xdic_missing;	/*!< 1, DWG only, r2004+ */
+  BITCODE_B context_has_ds_data;	/*!< 0, DWG only, r2013+ */
   BITCODE_H context_owner;		/*!< null, DWG only */
+  BITCODE_H context_xdicobjhandle;	/*!< null, DWG only, before r2004 */
   Dwg_Object_MTEXTOBJECTCONTEXTDATA context;
 } Dwg_Object_MTEXTATTRIBUTEOBJECTCONTEXTDATA;
 
