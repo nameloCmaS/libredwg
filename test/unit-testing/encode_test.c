@@ -979,7 +979,8 @@ dxf_features_of (const char *text, dxf_features *f)
         }
       else if (code == 5 && !strcmp (cur, "VIEWPORT"))
         snprintf (vp_handle, sizeof (vp_handle), "%.*s", (int)len, value);
-      else if (code == 69 && !strcmp (cur, "VIEWPORT"))
+      else if (code == 69 && !strcmp (cur, "VIEWPORT")
+               && !strcmp (sec, "ENTITIES"))
         {
           char item[40];
           snprintf (item, sizeof (item), "%s=%ld", vp_handle,
@@ -1042,7 +1043,7 @@ dxf_as_acad_test (void)
             fail ("DXF %s: $ACADMAINTVER %ld, a*cad %ld", v, o.maintver,
                   a.maintver);
         }
-      /* the current layout's viewports numbered, the others off */
+      /* the viewports of the current layout */
       if (strEQ (o.viewports, a.viewports))
         ok ("DXF %s: VIEWPORT ids %s", v, o.viewports);
       else

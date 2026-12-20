@@ -2433,26 +2433,18 @@ DWG_ENTITY (VIEWPORT)
     // unresolvable owner is still numbered (top-level viewports of the
     // current block).
     Dwg_Object *vp_block = NULL;
-    const Dwg_Object_Ref *vp_ps = dwg_paper_space_ref ((Dwg_Data *)dwg);
     if (_ent->ownerhandle)
       vp_block = _ent->ownerhandle->obj;
     else if (_ent->entmode == 1)
       {
         // the BLOCK_CONTROL paper space, as group 330 (GH #1681)
-        if (vp_ps)
-          vp_block = vp_ps->obj;
+        const Dwg_Object_Ref *ps = dwg_paper_space_ref ((Dwg_Data *)dwg);
+        if (ps)
+          vp_block = ps->obj;
       }
     else if (_ent->entmode == 2 && dwg->header_vars.BLOCK_RECORD_MSPACE)
       vp_block = dwg->header_vars.BLOCK_RECORD_MSPACE->obj;
-    // a*cad numbers only the viewports of the current layout. Those of
-    // the other layouts are off (0, 0) until their layout is current.
-    if (vp_block && vp_ps && vp_ps->obj && vp_block != vp_ps->obj
-        && dxf_block_is_layout (dwg, vp_block))
-      {
-        FIELD_VALUE (on_off) = 0;
-        FIELD_VALUE (id) = 0;
-      }
-    else if (!vp_block || dxf_block_is_layout (dwg, vp_block))
+    if (!vp_block || dxf_block_is_layout (dwg, vp_block))
       {
         // The overall viewport of the layout is id 1, the others 2, 3, ...
         // (AUDIT reports a detail viewport with id 1). a*cad numbers them
