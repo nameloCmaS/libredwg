@@ -64,7 +64,9 @@
         // $PAPER_SPACE, which have no flag 0x40
         DXF {
           if (_ent->entmode == 1 || R11FLAG (FLAG_R11_HAS_PSPACE))
-            VALUE_RC (1, 67);
+            {
+              VALUE_RC (1, 67);
+            }
         }
         if (obj->fixedtype != DWG_TYPE_JUMP)
           FIELD_HANDLE (layer, 2, 8);
