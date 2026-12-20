@@ -4314,9 +4314,9 @@ mtext_columns_to_eed (Dwg_Data *restrict dwg, const BITCODE_BL oindex,
   EED_ADD_PAIR (48, 40, width);
   EED_ADD_PAIR (49, 40, gutter);
   EED_ADD_PAIR (50, 70, num_heights);
-  // a negative height is the extents height, a*cad writes 0
+  // a*cad writes a negative height (the extents height) as 0
   for (BITCODE_BL i = 0; i < num_heights; i++)
-    EED_ADD (40, heights[i] < 0.0 ? 0.0 : heights[i]);
+    EED_ADD (40, heights[i]);
   EED_ADD (0, "ACAD_MTEXT_COLUMN_INFO_END", cp);
   LOG_TRACE ("Add MTEXT " FORMAT_RLLx " columns EED\n",
              dwg->object[oindex].handle.value);
