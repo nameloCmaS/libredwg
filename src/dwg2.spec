@@ -3771,6 +3771,11 @@ DWG_OBJECT_END
         FIELD_VALUE (be_minor) = 29;                                      \
       }                                                                   \
     }                                                                     \
+    else if (dat->version < R_2007                                       \
+             && dwg->header.from_version >= R_2007) {                    \
+      FIELD_VALUE (be_major) = 25;                                        \
+      FIELD_VALUE (be_minor) = 104;                                       \
+    }                                                                     \
   }                                                                       \
   FIELD_BL (be_major, 98);                                                \
   FIELD_BL (be_minor, 99);                                                \
@@ -4185,6 +4190,10 @@ DWG_ENTITY_END
 
 #define AcDbObjectContextData_fields                                    \
   SUBCLASS (AcDbObjectContextData);                                     \
+  ENCODER {                                                             \
+    if (dat->version < R_2010b && FIELD_VALUE (class_version) > 3)      \
+      FIELD_VALUE (class_version) = 3;                                  \
+  }                                                                     \
   FIELD_BS (class_version, 70);                                         \
   FIELD_B (is_default, 290)
 
