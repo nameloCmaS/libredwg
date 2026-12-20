@@ -1647,6 +1647,13 @@ lwpolyline_to_polyline (Dwg_Data *restrict dwg, const BITCODE_BL idx)
   BITCODE_BL num_objects = dwg->num_objects;
   Dwg_Object *tmp;
 
+  /* entmode 1 (paper space) and 2 (model space) have no ownerhandle. A paper
+     space LWPOLYLINE stays in the paper space, whose entities[] then refer to
+     the new POLYLINE, not to a freed handle; entmode 2, and any entity
+     without a valid owner, goes to the model space. */
+  if ((!owner || owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
+      && ent->entmode == 1)
+    owner = dwg_paper_space_object (dwg);
   if (!owner || owner->fixedtype != DWG_TYPE_BLOCK_HEADER)
     owner = dwg_model_space_object (dwg);
   /* dwg_insert_entity() requires the model space. A fuzzed DWG may have none.
@@ -2268,6 +2275,30 @@ preR13_extrusion_opts (Dwg_Object *restrict obj)
     }
 }
 
+/* Whether an entity is in the paper space: an ATTRIB, VERTEX or SEQEND
+   through its INSERT or POLYLINE. An r2004+ entity of the paper space owned
+   by its block has entmode 0. */
+static bool
+preR13_in_pspace (const Dwg_Object *restrict obj)
+{
+  Dwg_Data *dwg = obj->parent;
+  const Dwg_Object *ps = dwg_paper_space_object (dwg);
+  int depth = 0;
+  while (obj && obj->supertype == DWG_SUPERTYPE_ENTITY && obj->tio.entity
+         && depth++ < 3)
+    {
+      const Dwg_Object_Entity *e = obj->tio.entity;
+      if (e->entmode == 1)
+        return true;
+      if (e->entmode == 2 || !e->ownerhandle || !e->ownerhandle->absolute_ref)
+        return false;
+      if (ps && e->ownerhandle->absolute_ref == ps->handle.value)
+        return true;
+      obj = dwg_ref_object (dwg, e->ownerhandle);
+    }
+  return false;
+}
+
 /* The common fields of a pre-R13 entity, which a r13+ entity has elsewhere:
    the elevation, thickness, color, linetype and the paperspace flag. */
 static void
@@ -2275,7 +2306,6 @@ preR13_common_from_later (Dwg_Object *restrict obj)
 {
   Dwg_Object_Entity *_ent = obj->tio.entity;
   const Dwg_Data *dwg = obj->parent;
-  const Dwg_Object_Ref *pspace = dwg->header_vars.BLOCK_RECORD_PSPACE;
   double thickness = 0.0;
   // the elevation written by the entity itself as 30, or else as common 38
   double z = 0.0;
@@ -2363,9 +2393,7 @@ preR13_common_from_later (Dwg_Object *restrict obj)
     _ent->ltype = dwg->header_vars.LTYPE_CONTINUOUS;
   if (_ent->ltype_flags && _ent->ltype && _ent->ltype->absolute_ref)
     _ent->flag_r11 |= FLAG_R11_HAS_LTYPE;
-  if (_ent->entmode == 1
-      || (pspace && pspace->absolute_ref && _ent->ownerhandle
-          && _ent->ownerhandle->absolute_ref == pspace->absolute_ref))
+  if (preR13_in_pspace (obj))
     _ent->flag_r11 |= FLAG_R11_HAS_PSPACE;
 }
 

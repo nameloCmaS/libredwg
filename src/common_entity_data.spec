@@ -60,6 +60,12 @@
           LOG_TRACE("size: %d [RS]", obj->size);
           LOG_POS;
         }
+        // before the 8, as a*cad. Also the BLOCK and ENDBLK of
+        // $PAPER_SPACE, which have no flag 0x40
+        DXF {
+          if (_ent->entmode == 1 || R11FLAG (FLAG_R11_HAS_PSPACE))
+            VALUE_RC (1, 67);
+        }
         if (obj->fixedtype != DWG_TYPE_JUMP)
           FIELD_HANDLE (layer, 2, 8);
       }
@@ -222,13 +228,6 @@
             }
 #endif
         }
-      // also the BLOCK and ENDBLK of $PAPER_SPACE, which have no flag 0x40
-      DXF {
-        if (_ent->entmode == 1)
-          {
-            VALUE_RC (1, 67);
-          }
-      }
       if (R11FLAG (FLAG_R11_HAS_PSPACE)) { // 0x40
         FIELD_RC (extra_r11, 0);
 #ifdef IS_DECODER

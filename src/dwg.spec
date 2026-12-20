@@ -755,6 +755,12 @@ DWG_ENTITY (BLOCK)
         VALUE_RD (_ent->elevation_r11, 30);
       }
     }
+    if (_hdr && bit_empty_T (_obj->name)) {
+      VALUE_T (_hdr->name, 3);
+    } else {
+      BLOCK_NAME (name, 3);
+    }
+    VALUE_TFF ("", 1);
   }
   SINCE (R_13b1)
   {
@@ -856,7 +862,9 @@ DWG_ENTITY (MINSERT)
   SUBCLASS (AcDbMInsertBlock);
 #ifdef IS_DXF
     FIELD_HANDLE_NAME (block_header, 2, BLOCK_HEADER);
-    if (FIELD_VALUE (has_attribs))
+    if (FIELD_VALUE (has_attribs)
+        && !(dat->version < R_13b1 && dat->from_version >= R_2004
+             && !FIELD_VALUE (num_owned)))
       FIELD_B (has_attribs, 66);
 #endif
   FIELD_3DPOINT (ins_pt, 10);
@@ -2611,7 +2619,7 @@ DWG_ENTITY (VIEWPORT)
     VALUE_RD (_obj->BACKZ, 1040);
     VALUE_RS (status & 0x1f, 1070);           // VIEWMODE
     VALUE_RS (_obj->circle_zoom, 1070);
-    VALUE_RS (status & 0x80 ? 1 : 0, 1070);   // fast zoom
+    VALUE_RS (1, 1070);                       // fast zoom, as a*cad
     VALUE_RS ((status >> 5) & 3, 1070);       // UCSICON
     VALUE_RS (status & 0x100 ? 1 : 0, 1070);  // snap on
     VALUE_RS (status & 0x200 ? 1 : 0, 1070);  // grid on
@@ -2634,7 +2642,7 @@ DWG_ENTITY (VIEWPORT)
             Dwg_Object *layer
                 = dwg_ref_object (dwg, _obj->frozen_layers[vcount]);
             if (layer && layer->fixedtype == DWG_TYPE_LAYER)
-              VALUE_T (layer->tio.object->tio.LAYER->name, 1003);
+              FIELD_HANDLE_NAME (frozen_layers[vcount], 1003, LAYER);
           }
       }
     VALUE_TFF ("}", 1002);
@@ -3775,6 +3783,30 @@ DWG_TABLE (STYLE)
     FIELD_RC (generation, 71);
     LOG_TEXT_GENERATION
     FIELD_RD (last_height, 42);
+#ifdef IS_DXF
+    // r12 has no TrueType fonts. a*cad writes txt for a .ttf/.otf/.ttc
+    // or empty font file (AUDIT reports a duplicate STYLE name with an
+    // empty one).
+    if (dat->from_version >= R_13b1)
+      {
+        char *_f = bit_T_to_utf8 (_obj->font_file);
+        const size_t _l = _f ? strlen (_f) : 0;
+        char _ext[5] = { 0 };
+        if (_l >= 4)
+          for (int _k = 0; _k < 4; _k++)
+            {
+              const char _c = _f[_l - 4 + _k];
+              _ext[_k] = (_c >= 'A' && _c <= 'Z') ? (char)(_c + 32) : _c;
+            }
+        if (!_l || !strcmp (_ext, ".ttf") || !strcmp (_ext, ".otf")
+            || !strcmp (_ext, ".ttc"))
+          VALUE_TFF ("txt", 3)
+        else
+          FIELD_TFv (font_file, 64, 3);
+        bit_free_T_utf8 (_f, _obj->font_file);
+      }
+    else
+#endif
     FIELD_TFv (font_file, 64, 3);
     SINCE (R_2_4)
       FIELD_TFv (bigfont_file, 64, 4);
