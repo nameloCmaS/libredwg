@@ -755,6 +755,12 @@ DWG_ENTITY (BLOCK)
         VALUE_RD (_ent->elevation_r11, 30);
       }
     }
+    if (_hdr && bit_empty_T (_obj->name)) {
+      VALUE_T (_hdr->name, 3);
+    } else {
+      BLOCK_NAME (name, 3);
+    }
+    VALUE_TFF ("", 1);
   }
   SINCE (R_13b1)
   {
@@ -856,7 +862,9 @@ DWG_ENTITY (MINSERT)
   SUBCLASS (AcDbMInsertBlock);
 #ifdef IS_DXF
     FIELD_HANDLE_NAME (block_header, 2, BLOCK_HEADER);
-    if (FIELD_VALUE (has_attribs))
+    if (FIELD_VALUE (has_attribs)
+        && !(dat->version < R_13b1 && dat->from_version >= R_2004
+             && !FIELD_VALUE (num_owned)))
       FIELD_B (has_attribs, 66);
 #endif
   FIELD_3DPOINT (ins_pt, 10);
@@ -2438,12 +2446,66 @@ DWG_ENTITY (VIEWPORT)
       vp_block = dwg->header_vars.BLOCK_RECORD_MSPACE->obj;
     if (!vp_block || dxf_block_is_layout (dwg, vp_block))
       {
+        // The overall viewport of the layout is id 1, the others 2, 3, ...
+        // (AUDIT reports a detail viewport with id 1). a*cad numbers them
+        // in the order of the layout's viewports list (r2004+), whose first
+        // entry is the overall viewport. Without the list, the layout's
+        // active_viewport is id 1 and the rest follow in written order.
+        int has_overall = 0, is_overall = 0;
+        BITCODE_BL list_id = 0, list_len = 0;
+        if (vp_block && vp_block->fixedtype == DWG_TYPE_BLOCK_HEADER)
+          {
+            Dwg_Object_BLOCK_HEADER *_bh
+                = vp_block->tio.object->tio.BLOCK_HEADER;
+            Dwg_Object *_lo = _bh && _bh->layout
+                                  ? dwg_ref_object (dwg, _bh->layout)
+                                  : NULL;
+            Dwg_Object_LAYOUT *_layout
+                = _lo && _lo->fixedtype == DWG_TYPE_LAYOUT
+                      ? _lo->tio.object->tio.LAYOUT
+                      : NULL;
+            if (_layout && _layout->num_viewports && _layout->viewports
+                && _layout->num_viewports < 10000)
+              {
+                BITCODE_BL _vi;
+                list_len = _layout->num_viewports;
+                for (_vi = 0; _vi < list_len; _vi++)
+                  if (_layout->viewports[_vi]
+                      && _layout->viewports[_vi]->absolute_ref
+                             == obj->handle.value)
+                    {
+                      list_id = _vi + 1;
+                      break;
+                    }
+              }
+            else if (_layout && _layout->active_viewport
+                     && _layout->active_viewport->absolute_ref)
+              {
+                has_overall = 1;
+                is_overall = _layout->active_viewport->absolute_ref
+                             == obj->handle.value;
+              }
+          }
         if (vp_block != dwg->last_viewport_block)
-          dwg->last_viewport_id = 0;
+          dwg->last_viewport_id
+              = list_len ? (BITCODE_RS)list_len : has_overall ? 1 : 0;
         dwg->last_viewport_block = vp_block;
-        dwg->last_viewport_id++;
-        FIELD_VALUE (on_off) = dwg->last_viewport_id;
-        FIELD_VALUE (id) = dwg->last_viewport_id;
+        if (list_id)
+          {
+            FIELD_VALUE (on_off) = (BITCODE_RS)list_id;
+            FIELD_VALUE (id) = (BITCODE_RS)list_id;
+          }
+        else if (is_overall)
+          {
+            FIELD_VALUE (on_off) = 1;
+            FIELD_VALUE (id) = 1;
+          }
+        else
+          {
+            dwg->last_viewport_id++;
+            FIELD_VALUE (on_off) = dwg->last_viewport_id;
+            FIELD_VALUE (id) = dwg->last_viewport_id;
+          }
       }
     else
       {
@@ -2528,7 +2590,7 @@ DWG_ENTITY (VIEWPORT)
   }
 #ifdef IS_DXF
   if (dat->version >= R_13b1) {
-    FIELD_HANDLE (visualstyle, 5, 348);
+    FIELD_HANDLE0 (visualstyle, 5, 348);
   }
   else if (dat->from_version >= R_2000b) {
     // A pre-R13 VIEWPORT has its view in the extended data ACAD MVIEW,
@@ -2549,7 +2611,7 @@ DWG_ENTITY (VIEWPORT)
     VALUE_RD (_obj->BACKZ, 1040);
     VALUE_RS (status & 0x1f, 1070);           // VIEWMODE
     VALUE_RS (_obj->circle_zoom, 1070);
-    VALUE_RS (status & 0x80 ? 1 : 0, 1070);   // fast zoom
+    VALUE_RS (1, 1070);                       // fast zoom, as a*cad
     VALUE_RS ((status >> 5) & 3, 1070);       // UCSICON
     VALUE_RS (status & 0x100 ? 1 : 0, 1070);  // snap on
     VALUE_RS (status & 0x200 ? 1 : 0, 1070);  // grid on
@@ -2572,7 +2634,7 @@ DWG_ENTITY (VIEWPORT)
             Dwg_Object *layer
                 = dwg_ref_object (dwg, _obj->frozen_layers[vcount]);
             if (layer && layer->fixedtype == DWG_TYPE_LAYER)
-              VALUE_T (layer->tio.object->tio.LAYER->name, 1003);
+              FIELD_HANDLE_NAME (frozen_layers[vcount], 1003, LAYER);
           }
       }
     VALUE_TFF ("}", 1002);
@@ -2594,24 +2656,24 @@ DWG_ENTITY (VIEWPORT)
   }
   VERSIONS (R_2000b, R_2000i) {
     HANDLE_VECTOR (frozen_layers, num_frozen_layers, 5, 331); // hard pointer in DWG
-    FIELD_HANDLE (clip_boundary, 5, 340);
+    FIELD_HANDLE0 (clip_boundary, 5, 340);
   }
   SINCE (R_2004) {
     HANDLE_VECTOR (frozen_layers, num_frozen_layers, 4, 331); // soft pointer
-    FIELD_HANDLE (clip_boundary, 5, 340);
+    FIELD_HANDLE0 (clip_boundary, 5, 340);
   }
   VERSIONS (R_2000b, R_2000i) {
     FIELD_HANDLE (vport_entity_header, 5, 0);  // => VX
   }
   SINCE (R_2000b) {
-    FIELD_HANDLE (named_ucs, 5, 345);
-    FIELD_HANDLE (base_ucs, 5, 346);
+    FIELD_HANDLE0 (named_ucs, 5, 345);
+    FIELD_HANDLE0 (base_ucs, 5, 346);
   }
   SINCE (R_2007) {
-    FIELD_HANDLE (background, 4, 332);
+    FIELD_HANDLE0 (background, 4, 332);
     FIELD_HANDLE (visualstyle, 5, 0);
-    FIELD_HANDLE (shadeplot, 4, 333);
-    FIELD_HANDLE (sun, 3, 361);
+    FIELD_HANDLE0 (shadeplot, 4, 333);
+    FIELD_HANDLE0 (sun, 3, 361);
   }
 
 DWG_ENTITY_END
@@ -2858,6 +2920,17 @@ DWG_OBJECT (DICTIONARY)
                 bit_eq_T (text, "SPATIAL"))
               dxf = 360;
           }
+        {
+          // No entry for an object not written to the DXF (missing, of
+          // an undecoded class, or of a class left out of the DXF): AUDIT
+          // reports each as erased.
+          Dwg_Object *_item
+              = _obj->itemhandles[rcount1]
+                    ? dwg_ref_object (dwg, _obj->itemhandles[rcount1])
+                    : NULL;
+          if (!dxf_has_object (dat, _item))
+            continue;
+        }
         FIELD_T (texts[rcount1], 3);
         VALUE_HANDLE (_obj->itemhandles[rcount1], itemhandles, 2, dxf);
       }
@@ -2913,6 +2986,17 @@ DWG_OBJECT (DICTIONARYWDFLT)
             && (!_obj->itemhandles[rcount1]
                 || !_obj->itemhandles[rcount1]->absolute_ref))
           continue;
+        {
+          // No entry for an object not written to the DXF (missing, of
+          // an undecoded class, or of a class left out of the DXF): AUDIT
+          // reports each as erased.
+          Dwg_Object *_item
+              = _obj->itemhandles[rcount1]
+                    ? dwg_ref_object (dwg, _obj->itemhandles[rcount1])
+                    : NULL;
+          if (!dxf_has_object (dat, _item))
+            continue;
+        }
         FIELD_T (texts[rcount1], 3);
         VALUE_HANDLE (_obj->itemhandles[rcount1], itemhandles, 2, dxf);
       }
@@ -3691,6 +3775,30 @@ DWG_TABLE (STYLE)
     FIELD_RC (generation, 71);
     LOG_TEXT_GENERATION
     FIELD_RD (last_height, 42);
+#ifdef IS_DXF
+    // r12 has no TrueType fonts. a*cad writes txt for a .ttf/.otf/.ttc
+    // or empty font file (AUDIT reports a duplicate STYLE name with an
+    // empty one).
+    if (dat->from_version >= R_13b1)
+      {
+        char *_f = bit_T_to_utf8 (_obj->font_file);
+        const size_t _l = _f ? strlen (_f) : 0;
+        char _ext[5] = { 0 };
+        if (_l >= 4)
+          for (int _k = 0; _k < 4; _k++)
+            {
+              const char _c = _f[_l - 4 + _k];
+              _ext[_k] = (_c >= 'A' && _c <= 'Z') ? (char)(_c + 32) : _c;
+            }
+        if (!_l || !strcmp (_ext, ".ttf") || !strcmp (_ext, ".otf")
+            || !strcmp (_ext, ".ttc"))
+          VALUE_TFF ("txt", 3)
+        else
+          FIELD_TFv (font_file, 64, 3);
+        bit_free_T_utf8 (_f, _obj->font_file);
+      }
+    else
+#endif
     FIELD_TFv (font_file, 64, 3);
     SINCE (R_2_4)
       FIELD_TFv (bigfont_file, 64, 4);
@@ -6273,12 +6381,15 @@ DWG_OBJECT (PROXY_OBJECT)
     LOG_TRACE ("> dwg_version: %x\n", _obj->dwg_version);
   }
   SINCE (R_2018) {
-    FIELD_BLx (dwg_version, 0);
-    FIELD_BLx (maint_version, 0);
-    FIELD_VALUE (version) = (FIELD_VALUE(maint_version) << 16) + FIELD_VALUE(dwg_version);
     DXF {
-      FIELD_BLx (version, 95);
+      FIELD_BL (dwg_version, 71);
+      FIELD_BL (maint_version, 97);
+    } else {
+      FIELD_BLx (dwg_version, 0);
+      FIELD_BLx (maint_version, 0);
     }
+    FIELD_VALUE (version)
+        = (FIELD_VALUE (maint_version) << 16) | FIELD_VALUE (dwg_version);
   }
   SINCE (R_2000b)
   {
@@ -6334,7 +6445,13 @@ DWG_OBJECT (PROXY_OBJECT)
         && dat->version < R_2007)
       _nbits = (_nbits + 7) & ~7U;
     LOG_TRACE ("data_numbits: " FORMAT_BL " [ 93]\n", _nbits);
-    bit_write_bits (dat, _data, _nbits);
+#ifdef IS_ENCODER // encode.c's static function
+    if (!_conv && dat->version < R_2007 && dwg->header.from_version >= R_2007
+        && !(dwg->opts & DWG_OPTS_INDXF))
+      encode_proxy_data_pre_r2007 (dat, _data, _nbits);
+    else
+#endif
+      bit_write_bits (dat, _data, _nbits);
     if (_conv)
       free (_data);
   }
@@ -6351,11 +6468,13 @@ DWG_OBJECT (PROXY_OBJECT)
 #ifdef IS_ENCODER
   {
     // the raw data of a r2007+ DWG already holds the string stream and its
-    // footer, also via JSON and our DXF (93). Not so from the DXF of AutoCAD
-    // (161) or across versions.
+    // footer, also via JSON and our DXF (93), and for any r2007+ output:
+    // a*cad's R2013 and R2018 records of the same proxy have the same data,
+    // with no second footer. Not so from the DXF of a*cad (161) or for
+    // pre-r2007 output.
     Bit_Chain *_ostr = str_dat;
     str_dat = (dat->version >= R_2007
-               && ((dwg->header.from_version == dat->version
+               && ((dwg->header.from_version >= R_2007
                     && (!(dwg->opts & DWG_OPTS_INDXF) || _obj->raw_data))
                    // the DXF groups, converted or with their string stream
                    || (_obj->from_dxf

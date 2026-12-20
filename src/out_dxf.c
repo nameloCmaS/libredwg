@@ -89,6 +89,10 @@ static int dxf_common_entity_handle_data (Bit_Chain *restrict dat,
                                           const Dwg_Object *restrict obj);
 static int dwg_dxf_object (Bit_Chain *restrict dat,
                            const Dwg_Object *restrict obj, int *restrict);
+static BITCODE_RLL dxf_r12_handles_init (Dwg_Data *restrict dwg);
+static int dxf_r12_in_pspace (const Dwg_Object *restrict obj);
+static int dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
+                                       const Dwg_Object *restrict obj);
 static int dxf_3dsolid (Bit_Chain *restrict dat,
                         const Dwg_Object *restrict obj,
                         Dwg_Entity_3DSOLID *restrict _obj);
@@ -1230,8 +1234,8 @@ dxf_print_rd (Bit_Chain *dat, BITCODE_RD value, int dxf)
           }                                                                   \
       }                                                                       \
     error |= dwg_dxf_##token##_private (dat, hdl_dat, str_dat, obj);          \
-    /* no extended data at the pre-R13 table records */                       \
-    if (!DXF_PRE_R13_FROM_LATER)                                              \
+    /* r12: no EED on table records, which a*cad rejects */                \
+    if (dat->version >= R_13b1)                                               \
       error |= dxf_write_eed (dat, obj->tio.object);                          \
     return error;                                                             \
   }                                                                           \
@@ -1759,6 +1763,10 @@ dxf_fixup_TV (Bit_Chain *restrict dat, const char *restrict str,
     }
 }
 
+static void dxf_cvt_tablerecord (Bit_Chain *restrict dat,
+                                 const Dwg_Object *restrict obj,
+                                 const BITCODE_T restrict s, const int dxf);
+
 static int
 dxf_write_eed (Bit_Chain *restrict dat, const Dwg_Object_Object *restrict obj)
 {
@@ -1771,7 +1779,12 @@ dxf_write_eed (Bit_Chain *restrict dat, const Dwg_Object_Object *restrict obj)
         {
           // name of APPID
           Dwg_Object *appid = dwg_resolve_handle (dwg, _obj->handle.value);
-          if (appid && appid->fixedtype == DWG_TYPE_APPID)
+          if (appid && appid->fixedtype == DWG_TYPE_APPID
+              && dat->version < R_2000 && dat->from_version >= R_2000)
+            // as the APPID table record: its old (short) name
+            dxf_cvt_tablerecord (dat, appid,
+                                 appid->tio.object->tio.APPID->name, 1001);
+          else if (appid && appid->fixedtype == DWG_TYPE_APPID)
             VALUE_T (appid->tio.object->tio.APPID->name, 1001)
           else
             VALUE_TFF ("ACAD", 1001);
@@ -1916,17 +1929,35 @@ dxf_is_xrefdep_name (Bit_Chain *restrict dat, const BITCODE_T name)
     }
 }
 
+/* Whether the block record is of a paper space layout: the current one, or
+   another with a LAYOUT, which the model space also has. */
+static bool
+dxf_is_pspace_block (Dwg_Data *restrict dwg, const BITCODE_RLL ref)
+{
+  const Dwg_Object_Ref *ps = dwg_paper_space_ref (dwg);
+  const Dwg_Object_Ref *ms = dwg_model_space_ref (dwg);
+  const Dwg_Object *blk;
+  if (ps && ps->absolute_ref == ref)
+    return true;
+  if (ms && ms->absolute_ref == ref)
+    return false;
+  blk = dwg_resolve_handle_silent (dwg, ref);
+  return blk && blk->fixedtype == DWG_TYPE_BLOCK_HEADER && blk->tio.object
+         && blk->tio.object->tio.BLOCK_HEADER->layout
+         && blk->tio.object->tio.BLOCK_HEADER->layout->absolute_ref;
+}
+
 /* Whether the entity is in paper space, DXF 67 1. entmode 1 entities are,
-   and entities with entmode 0 owned by the paper space block record (as in
-   r2004+, or the BLOCK and ENDBLK of it). The ATTRIB, VERTEX and SEQEND are
-   owned by their INSERT or POLYLINE, so they follow it. Compare the owners
-   by handle: the refs need not be the same. Also in the plugins. */
+   and entities with entmode 0 owned by the block record of a paper space
+   layout (as in r2004+, or the BLOCK and ENDBLK of it). The ATTRIB, VERTEX
+   and SEQEND are owned by their INSERT or POLYLINE, so they follow it.
+   Compare the owners by handle: the refs need not be the same. Also in the
+   plugins. */
 int
 dxf_is_paperspace (const Dwg_Object *restrict obj)
 {
   Dwg_Data *dwg = obj->parent;
   const Dwg_Object_Entity *ent = obj->tio.entity;
-  const Dwg_Object_Ref *ps;
   const Dwg_Object *owner;
   BITCODE_RLL owner_ref;
 
@@ -1938,8 +1969,7 @@ dxf_is_paperspace (const Dwg_Object *restrict obj)
       || !ent->ownerhandle->absolute_ref)
     return 0;
   owner_ref = ent->ownerhandle->absolute_ref;
-  ps = dwg_paper_space_ref (dwg);
-  if (ps && ps->absolute_ref == owner_ref)
+  if (dxf_is_pspace_block (dwg, owner_ref))
     return 1;
   if (!(is_attrib_vertex (obj->fixedtype)
         || obj->fixedtype == DWG_TYPE_SEQEND))
@@ -1951,8 +1981,8 @@ dxf_is_paperspace (const Dwg_Object *restrict obj)
   if (owner->tio.entity->entmode == 1)
     return 1;
   return owner->tio.entity->entmode == 0 && owner->tio.entity->ownerhandle
-         && ps
-         && owner->tio.entity->ownerhandle->absolute_ref == ps->absolute_ref;
+         && dxf_is_pspace_block (dwg,
+                                 owner->tio.entity->ownerhandle->absolute_ref);
 }
 
 /* Layer names with active dependent xref have a name like "REF|name",
@@ -2147,6 +2177,301 @@ dxf_write_xdata (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
   return 0;
 }
 
+/* Before r2000 (no EXTNAMES) symbol table names consist of uppercase letters,
+   digits, $, - and _. a*cad saves "Grid Line" as GRID_LINE, and rejects an
+   r12 DXF with "Improper table entry name GRID LINE". Returns the converted
+   name (malloc'ed). */
+static char *
+dxf_old_name_chars (const char *restrict value, const int table)
+{
+  const unsigned char *p;
+  char *out = (char *)malloc (strlen (value) + 1);
+  size_t i = 0;
+  if (!out)
+    return NULL;
+  // only block names may be anonymous: a*cad writes the layer
+  // *ADSK_ASSOC_ENTITY_BACKUPS as ADSK_ASSOC_ENTITY_BACKUPS
+  if (*value == '*' && table != DWG_TYPE_BLOCK_HEADER && value[1])
+    value++;
+  for (p = (const unsigned char *)value; *p; p++)
+    {
+      const unsigned char c = *p;
+      if (c >= 128 || c == '$' || c == '-' || c == '_' || isdigit (c)
+          || isupper (c) || (c == '*' && p == (const unsigned char *)value))
+        out[i++] = (char)c;
+      else if (islower (c))
+        out[i++] = (char)toupper (c);
+      else
+        out[i++] = '_';
+    }
+  out[i] = '\0';
+  return out;
+}
+
+/* The old names must also be short and unique in their table. a*cad LT
+   2027 writes r12 DXF names of at most 26 chars (APPID 31). A longer name is
+   cut to 26, and on a clash the last chars are replaced by a base-36 counter
+   (0-9, A-Z, then 00, 01, ...), skipping names in use: ..._TIMBER,
+   ..._TIMBE0, ..._TIMBE1. The table record and every reference to it must
+   get the same name, so the names are mapped once per output: old_names
+   (table, original name -> written name) and used_names (table, written
+   name), both sorted for a binary search. */
+typedef struct
+{
+  int table; // fixedtype of the table record
+  char *key; // the original UTF-8 name; in used_names the written name
+  char *out;
+} Dxf_OldName;
+static Dxf_OldName *old_names = NULL, *used_names = NULL;
+static size_t num_old_names = 0, max_old_names = 0;
+static size_t num_used_names = 0, max_used_names = 0;
+
+static int
+dxf_oldname_cmp (const Dxf_OldName *x, int table, const char *key)
+{
+  if (x->table != table)
+    return x->table < table ? -1 : 1;
+  return strcmp (x->key, key);
+}
+
+/* index of the first element >= (table, key) */
+static size_t
+dxf_oldname_lower (const Dxf_OldName *arr, size_t num, int table,
+                   const char *key)
+{
+  size_t lo = 0, hi = num;
+  while (lo < hi)
+    {
+      size_t mid = lo + (hi - lo) / 2;
+      if (dxf_oldname_cmp (&arr[mid], table, key) < 0)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+  return lo;
+}
+
+static int
+dxf_oldname_insert (Dxf_OldName **arr, size_t *num, size_t *max, int table,
+                    char *key, char *out)
+{
+  size_t i = dxf_oldname_lower (*arr, *num, table, key);
+  if (*num >= *max)
+    {
+      size_t nmax = *max ? *max * 2 : 256;
+      Dxf_OldName *n
+          = (Dxf_OldName *)realloc (*arr, nmax * sizeof (Dxf_OldName));
+      if (!n)
+        return 1;
+      *arr = n;
+      *max = nmax;
+    }
+  memmove (&(*arr)[i + 1], &(*arr)[i], (*num - i) * sizeof (Dxf_OldName));
+  (*arr)[i].table = table;
+  (*arr)[i].key = key;
+  (*arr)[i].out = out;
+  (*num)++;
+  return 0;
+}
+
+static int
+dxf_oldname_is_used (int table, const char *name)
+{
+  size_t i = dxf_oldname_lower (used_names, num_used_names, table, name);
+  return i < num_used_names && used_names[i].table == table
+         && strEQ (used_names[i].key, name);
+}
+
+static size_t
+dxf_old_name_limit (const Bit_Chain *restrict dat, int table)
+{
+  // r13/r14 (31) unverified: a*cad LT 2027 cannot save them
+  if (table == DWG_TYPE_APPID || dat->version >= R_13b1)
+    return 31;
+  return 26;
+}
+
+/* Maps (table, orig) to a unique short name and records it. Returns the
+   written name, owned by the map, or NULL on OOM. */
+static const char *
+dxf_old_name_assign (const Bit_Chain *restrict dat, int table,
+                     const char *restrict orig)
+{
+  char *conv = dxf_old_name_chars (orig, table);
+  char *key;
+  size_t len, limit = dxf_old_name_limit (dat, table);
+  if (!conv)
+    return NULL;
+  len = strlen (conv);
+  if (len > limit)
+    {
+      conv[limit] = '\0';
+      len = limit;
+    }
+  if (len && dxf_oldname_is_used (table, conv))
+    {
+      static const char digits[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      size_t w;
+      int found = 0;
+      char *cand = (char *)malloc (len + 5);
+      if (!cand)
+        {
+          free (conv);
+          return NULL;
+        }
+      for (w = 1; w <= 4 && !found; w++)
+        {
+          const size_t keep = len > w ? len - w : 0;
+          unsigned long n, max = 1;
+          size_t d;
+          for (d = 0; d < w; d++)
+            max *= 36;
+          for (n = 0; n < max; n++)
+            {
+              unsigned long v = n;
+              memcpy (cand, conv, keep);
+              for (d = 0; d < w; d++)
+                {
+                  cand[keep + w - 1 - d] = digits[v % 36];
+                  v /= 36;
+                }
+              cand[keep + w] = '\0';
+              if (!dxf_oldname_is_used (table, cand))
+                {
+                  found = 1;
+                  break;
+                }
+            }
+        }
+      free (conv);
+      if (!found)
+        {
+          free (cand);
+          return NULL;
+        }
+      conv = cand;
+    }
+  key = strdup (orig);
+  if (!key)
+    {
+      free (conv);
+      return NULL;
+    }
+  if (dxf_oldname_insert (&used_names, &num_used_names, &max_used_names, table,
+                          conv, conv))
+    {
+      free (key);
+      free (conv);
+      return NULL;
+    }
+  if (dxf_oldname_insert (&old_names, &num_old_names, &max_old_names, table,
+                          key, conv))
+    {
+      free (key); // conv stays owned by used_names
+      return NULL;
+    }
+  return conv;
+}
+
+static const char *
+dxf_old_name_lookup (int table, const char *restrict orig)
+{
+  size_t i = dxf_oldname_lower (old_names, num_old_names, table, orig);
+  if (i < num_old_names && old_names[i].table == table
+      && strEQ (old_names[i].key, orig))
+    return old_names[i].out;
+  return NULL;
+}
+
+static void
+dxf_old_names_free (void)
+{
+  size_t i;
+  for (i = 0; i < num_old_names; i++)
+    free (old_names[i].key);
+  for (i = 0; i < num_used_names; i++)
+    free (used_names[i].out); // key == out
+  free (old_names);
+  free (used_names);
+  old_names = used_names = NULL;
+  num_old_names = max_old_names = num_used_names = max_used_names = 0;
+}
+
+static int
+dxf_is_symbol_table_record (const Dwg_Object *obj)
+{
+  switch (obj->fixedtype)
+    {
+    case DWG_TYPE_BLOCK_HEADER:
+    case DWG_TYPE_LAYER:
+    case DWG_TYPE_STYLE:
+    case DWG_TYPE_LTYPE:
+    case DWG_TYPE_VIEW:
+    case DWG_TYPE_UCS:
+    case DWG_TYPE_VPORT:
+    case DWG_TYPE_APPID:
+    case DWG_TYPE_DIMSTYLE:
+      return 1;
+    default:
+      return 0;
+    }
+}
+
+/* Names that fit and are free first, so they stay as they are, then the
+   rest in object order. */
+static void
+dxf_old_names_init (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
+{
+  int pass;
+  dxf_old_names_free ();
+  for (pass = 0; pass < 2; pass++)
+    {
+      BITCODE_BL i;
+      for (i = 0; i < dwg->num_objects; i++)
+        {
+          const Dwg_Object *obj = &dwg->object[i];
+          BITCODE_T tname;
+          char *name;
+          if (obj->supertype != DWG_SUPERTYPE_OBJECT
+              || !dxf_is_symbol_table_record (obj) || !obj->tio.object
+              || !obj->tio.object->tio.APPID
+              || !obj->tio.object->tio.APPID->name)
+            continue;
+          // all table records start with COMMON_TABLE_FIELDS
+          tname = obj->tio.object->tio.APPID->name;
+          // as dxf_cvt_tablerecord looks it up
+          name = dxf_T_to_text (dat, tname);
+          if (name && *name && !dxf_old_name_lookup (obj->fixedtype, name))
+            {
+              int fits = 0;
+              if (pass == 0)
+                {
+                  char *conv = dxf_old_name_chars (name, obj->fixedtype);
+                  fits = conv
+                         && strlen (conv)
+                                <= dxf_old_name_limit (dat, obj->fixedtype)
+                         && !dxf_oldname_is_used (obj->fixedtype, conv);
+                  free (conv);
+                }
+              if (pass == 1 || fits)
+                (void)dxf_old_name_assign (dat, obj->fixedtype, name);
+            }
+          bit_free_T_utf8 (name, tname);
+        }
+    }
+}
+
+/* Prints the old (pre-r2000) form of a table record name. */
+static void
+dxf_print_old_name (Bit_Chain *restrict dat, const char *restrict value,
+                    const int dxf, const int table)
+{
+  const char *out = dxf_old_name_lookup (table, value);
+  if (!out)
+    out = dxf_old_name_assign (dat, table, value);
+  fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, out ? out : value);
+}
+
 /* A proxy made from a DXF (from_dxf) holds the DXF groups of its object,
    not the DWG data of the class. Write the object back as it was, by the
    DXF name of its class: as ACAD_PROXY_OBJECT with this data nobody could
@@ -2251,17 +2576,9 @@ dxf_cvt_tablerecord (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
       char *text = dxf_T_to_text (dat, s);
       const char *value = text ? text : "";
       if (dat->from_version >= R_2000 && dat->version < R_2000)
-        { // upcase. convert the other way round, from newer to older
-          if (strEQc (value, "Standard"))
-            fprintf (dat->fh, "%3i\r\nSTANDARD\r\n", dxf);
-          else if (strEQc (value, "ByLayer"))
-            fprintf (dat->fh, "%3i\r\nBYLAYER\r\n", dxf);
-          else if (strEQc (value, "ByBlock"))
-            fprintf (dat->fh, "%3i\r\nBYBLOCK\r\n", dxf);
-          else if (strEQc (value, "*Active"))
-            fprintf (dat->fh, "%3i\r\n*ACTIVE\r\n", dxf);
-          else
-            fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, value);
+        { // upcase (Standard, ByLayer, ByBlock, *Active too) and replace
+          // the characters an old name cannot have
+          dxf_print_old_name (dat, value, dxf, obj->fixedtype);
         }
       else
         { // downcase some standard names, only when converting from
@@ -2278,6 +2595,12 @@ dxf_cvt_tablerecord (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
           else if (dat->from_version && dat->from_version < R_2000
                    && dat->version >= R_2000 && strEQc (value, "*ACTIVE"))
             fprintf (dat->fh, "%3i\r\n*Active\r\n", dxf);
+          // a layer name of r2007+ without its leading '*' in older
+          // releases (*ADSK_SYSTEM_LIGHTS), as a*cad writes it
+          else if (obj->fixedtype == DWG_TYPE_LAYER
+                   && dat->from_version >= R_2007 && dat->version < R_2007
+                   && value[0] == '*' && value[1])
+            fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, value + 1);
           else
             fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, value);
         }
@@ -2320,6 +2643,8 @@ dxf_cvt_blockname (Bit_Chain *restrict dat, const BITCODE_T restrict s,
                && (!memcmp (name, "*Paper_Space", 12)
                    || !memcmp (name, "$PAPER_SPACE", 12)))
         fprintf (dat->fh, "%3i\r\n$PAPER_SPACE%s\r\n", dxf, &name[12]);
+      else if (dat->from_version >= R_2000)
+        dxf_print_old_name (dat, name, dxf, DWG_TYPE_BLOCK_HEADER);
       else
         fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, name);
     }
@@ -2333,6 +2658,8 @@ dxf_cvt_blockname (Bit_Chain *restrict dat, const BITCODE_T restrict s,
                && (!memcmp (name, "$PAPER_SPACE", 12)
                    || !memcmp (name, "*PAPER_SPACE", 12)))
         fprintf (dat->fh, "%3i\r\n*Paper_Space%s\r\n", dxf, &name[12]);
+      else if (dat->version < R_2000 && dat->from_version >= R_2000)
+        dxf_print_old_name (dat, name, dxf, DWG_TYPE_BLOCK_HEADER);
       else
         fprintf (dat->fh, "%3i\r\n%s\r\n", dxf, name);
     }
@@ -2393,7 +2720,8 @@ dxf_cvt_blockname (Bit_Chain *restrict dat, const BITCODE_T restrict s,
     dxf_cvt_tablerecord (dat, obj, _obj->name, 2);                            \
   else                                                                        \
     VALUE_TVc ("*", 2)                                                        \
-  if (strEQc (#acdbname, "Layer") && dat->version >= R_2000)                  \
+  if (strEQc (#acdbname, "Layer")                                             \
+      && (dat->version >= R_2000 || dat->from_version >= R_13b1))             \
     { /* Mask off plotflag and linewt. */                                     \
       /* Don't keep bit 16 when not xrefdep like "XREF|name" */               \
       BITCODE_RC _flag = _obj->flag & ~0x3e0;                                 \
@@ -2405,8 +2733,9 @@ dxf_cvt_blockname (Bit_Chain *restrict dat, const BITCODE_T restrict s,
     /* skip 70 for AcDbBlockTableRecord here. done in AcDbBlockBegin */       \
     ;                                                                         \
   else                                                                        \
-    { /* mask off 64, the loaded bit 6, since >= r13 */                       \
-      SINCE (R_13b1)                                                          \
+    { /* mask off 64, the loaded bit 6, since >= r13. Also in r12 from        \
+         r13+: a*cad writes 0 (AUDIT: "Duplicate name" with 64) */          \
+      if (dat->version >= R_13b1 || dat->from_version >= R_13b1)              \
         _obj->flag &= ~64;                                                    \
       VALUE_RC (_obj->flag, 70);                                              \
     }
@@ -2884,13 +3213,58 @@ dxf_write_unknown_entity (Bit_Chain *restrict dat,
   return error;
 }
 
+/* The class of a variable-type object, if the DXF keeps it: 0, or the error
+   for dwg_dxf_variable_type to return. */
+static int
+dxf_variable_type_class (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
+                         const Dwg_Object *restrict obj, Dwg_Class **klassp,
+                         int *is_entityp, const bool warn)
+{
+  Dwg_Class *klass = &dwg->dwg_class[obj->type - 500];
+  int is_entity;
+  if (!klass->dxfname)
+    return DWG_ERR_INTERNALERROR;
+  is_entity = dwg_class_is_entity (klass);
+  // Only when converting a newer drawing. A R13/R14 drawing may have classes
+  // of newer AutoCAD, which are kept.
+  if (dat->version < R_2000 && dwg->header.from_version > dat->version)
+    {
+      // keep only: IMAGE, LWPOLYLINE, HATCH
+      if (is_entity && strNE (klass->dxfname, "IMAGE")
+          && strNEc (klass->dxfname, "LWPOLYLINE")
+          && strNEc (klass->dxfname, "HATCH"))
+        {
+          if (warn)
+            LOG_WARN ("Skip %s", klass->dxfname);
+          return DWG_ERR_UNHANDLEDCLASS;
+        }
+      // keep only: DICTIONARYVAR, MATERIAL, RASTERVARIABLES, IMAGEDEF,
+      // IMAGEDEF_REACTOR, XRECORD, IDBUFFER
+      else if (!is_entity && strNEc (klass->dxfname, "DICTIONARYVAR")
+               && strNEc (klass->dxfname, "MATERIAL")
+               && strNEc (klass->dxfname, "RASTERVARIABLES")
+               && strNEc (klass->dxfname, "IDBUFFER")
+               && strNEc (klass->dxfname, "IMAGEDEF")
+               && strNEc (klass->dxfname, "IMAGEDEF_REACTOR")
+               && strNEc (klass->dxfname, "XRECORD"))
+        {
+          if (warn)
+            LOG_WARN ("Skip %s", klass->dxfname);
+          return DWG_ERR_UNHANDLEDCLASS;
+        }
+    }
+  *klassp = klass;
+  *is_entityp = is_entity;
+  return 0;
+}
+
 /* returns 0 on success
  */
 static int
 dwg_dxf_variable_type (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
                        Dwg_Object *restrict obj)
 {
-  int i;
+  int i, error;
   Dwg_Class *klass;
   int is_entity;
 
@@ -2905,46 +3279,74 @@ dwg_dxf_variable_type (const Dwg_Data *restrict dwg, Bit_Chain *restrict dat,
     }
   if (obj->fixedtype == DWG_TYPE_UNKNOWN_OBJ)
     return DWG_ERR_UNHANDLEDCLASS;
+  error = dxf_variable_type_class (dwg, dat, obj, &klass, &is_entity, true);
+  if (error)
+    return error;
 
-  klass = &dwg->dwg_class[i];
-  if (!klass || !klass->dxfname)
-    return DWG_ERR_INTERNALERROR;
-  is_entity = dwg_class_is_entity (klass);
-  // Only when converting a newer drawing. A R13/R14 drawing may have classes
-  // of newer AutoCAD, which are kept.
-  if (dat->version < R_2000 && dwg->header.from_version > dat->version)
-    {
-      // keep only: IMAGE, LWPOLYLINE, HATCH
-      if (is_entity && strNE (klass->dxfname, "IMAGE")
-          && strNEc (klass->dxfname, "LWPOLYLINE")
-          && strNEc (klass->dxfname, "HATCH"))
-        {
-          LOG_WARN ("Skip %s", klass->dxfname);
-          return DWG_ERR_UNHANDLEDCLASS;
-        }
-      // keep only: DICTIONARYVAR, MATERIAL, RASTERVARIABLES, IMAGEDEF,
-      // IMAGEDEF_REACTOR, XRECORD, IDBUFFER
-      else if (!is_entity && strNEc (klass->dxfname, "DICTIONARYVAR")
-               && strNEc (klass->dxfname, "MATERIAL")
-               && strNEc (klass->dxfname, "RASTERVARIABLES")
-               && strNEc (klass->dxfname, "IDBUFFER")
-               && strNEc (klass->dxfname, "IMAGEDEF")
-               && strNEc (klass->dxfname, "IMAGEDEF_REACTOR")
-               && strNEc (klass->dxfname, "XRECORD"))
-        {
-          LOG_WARN ("Skip %s", klass->dxfname);
-          return DWG_ERR_UNHANDLEDCLASS;
-        }
-    }
+  // if (!is_entity)
+  //  fprintf(dat->fh, "  0\r\n%s\r\n", dxfname);
 
-    // if (!is_entity)
-    //  fprintf(dat->fh, "  0\r\n%s\r\n", dxfname);
-
-    // clang-format off
+  // clang-format off
   #include "classes.inc"
   // clang-format on
 
   return DWG_ERR_UNHANDLEDCLASS;
+}
+
+/* The writers in dxf_variable_type_written's class dispatcher. */
+static int
+dxf_written_stub (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  (void)dat;
+  (void)obj;
+  return 0;
+}
+
+/* 0 if dwg_dxf_variable_type writes the object: its checks and class
+   dispatcher, with dxf_written_stub as the writers. */
+static int
+dxf_variable_type_written (const Dwg_Data *restrict dwg,
+                           Bit_Chain *restrict dat, Dwg_Object *restrict obj)
+{
+  int i, error;
+  Dwg_Class *klass;
+  int is_entity;
+
+  i = obj->type - 500;
+  if (i < 0 || i >= dwg->num_classes)
+    return DWG_ERR_INVALIDTYPE;
+  if (obj->fixedtype == DWG_TYPE_UNKNOWN_ENT)
+    return 0;
+  if (obj->fixedtype == DWG_TYPE_UNKNOWN_OBJ)
+    return DWG_ERR_UNHANDLEDCLASS;
+  error = dxf_variable_type_class (dwg, dat, obj, &klass, &is_entity, false);
+  if (error)
+    return error;
+
+  // without the class warnings, which dwg_dxf_variable_type gives
+#  define IS_PRINT
+#  undef DWG_FUNC_N
+#  define DWG_FUNC_N(ACTION, name) dxf_written_stub
+  // clang-format off
+  #include "classes.inc"
+  // clang-format on
+#  undef DWG_FUNC_N
+#  define DWG_FUNC_N(ACTION, name) _DWG_FUNC_N (ACTION, name)
+#  undef IS_PRINT
+
+  return DWG_ERR_UNHANDLEDCLASS;
+}
+
+/* Whether the DXF writer writes the object, for the entries that refer to
+   it. The binary DXF writer has no unstable classes left out. */
+bool
+dxf_has_object (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  if (!obj || obj->fixedtype == DWG_TYPE_UNKNOWN_OBJ)
+    return false;
+  if (obj->type < 500 || dat->opts & DWG_OPTS_DXFB)
+    return true;
+  return !dxf_variable_type_written (obj->parent, dat, (Dwg_Object *)obj);
 }
 
 /* process unsorted vertices until SEQEND. A pre-R13 target uses the vertex
@@ -3048,6 +3450,10 @@ decl_dxf_process_VERTEX (PFACE)
       Dwg_Entity_##token *_obj = obj->tio.entity->tio.token;                  \
                                                                               \
       if (!_obj->has_attribs)                                                 \
+        return 0;                                                             \
+      /* as the 66 in insert.spec */                                         \
+      if (dat->version < R_13b1 && dat->from_version >= R_2004              \
+          && !_obj->num_owned)                                                \
         return 0;                                                             \
       if (dat->version < R_13b1 ? !(_obj->num_owned && _obj->attribs)         \
                                 : (dat->version <= R_2000                     \
@@ -3205,6 +3611,14 @@ dwg_dxf_object (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
   if (!obj || !obj->parent)
     return DWG_ERR_INTERNALERROR;
   minimal = obj->parent->opts & DWG_OPTS_MINIMAL;
+  // r12 has no objects section: an object in an entity list (e.g. a
+  // DICTIONARY or XRECORD of the paper space block) cannot be written.
+  if (dat->version < R_13b1 && dat->from_version >= R_13b1
+      && obj->supertype != DWG_SUPERTYPE_ENTITY)
+    {
+      LOG_TRACE ("Skip %s %u in r12 DXF\n", obj->name, obj->index);
+      return 0;
+    }
   // Dispatch by the fixedtype, which selects the struct. The type of a
   // pre-R13 entity is its r11 type, and of a class its number.
   type = (unsigned int)obj->fixedtype;
@@ -3220,8 +3634,15 @@ dwg_dxf_object (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
       && obj->supertype == DWG_SUPERTYPE_ENTITY
       && fixedtype_to_r11_type (obj->fixedtype) == DWG_TYPE_UNKNOWN_r11)
     {
-      if (obj->fixedtype != DWG_TYPE_MTEXT)
+      switch (obj->fixedtype)
         {
+        case DWG_TYPE_ELLIPSE:
+        case DWG_TYPE_SPLINE:
+        case DWG_TYPE_LEADER:
+          return dxf_r12_downconvert_entity (dat, obj);
+        case DWG_TYPE_MTEXT:
+          break;
+        default:
           LOG_INFO ("Skip %s " FORMAT_HV ", not in a pre-R13 DXF\n", obj->name,
                     obj->handle.value);
           preR13_skipped++;
@@ -3342,7 +3763,14 @@ dwg_dxf_object (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
     case DWG_TYPE_SHAPE:
       return dwg_dxf_SHAPE (dat, obj);
     case DWG_TYPE_VIEWPORT:
-      return minimal ? 0 : dwg_dxf_VIEWPORT (dat, obj);
+      if (minimal)
+        return 0;
+      // r12 has a single paper space: a*cad leaves out the viewports of
+      // the other layouts
+      if (dat->version < R_13b1 && dat->from_version >= R_13b1
+          && dxf_is_paperspace (obj) && !dxf_r12_in_pspace (obj))
+        return 0;
+      return dwg_dxf_VIEWPORT (dat, obj);
     case DWG_TYPE_ELLIPSE:
       return dwg_dxf_ELLIPSE (dat, obj);
     case DWG_TYPE_SPLINE:
@@ -3513,6 +3941,34 @@ dwg_dxf_object (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
 
 #  endif /* DWG_PLUGIN_SPEC */
 
+/* r12 from r13+: whether an entity lives in the (current) paper space, for
+   its 67. The entmode of an r2004+ entity is 0 (explicit owner) for all
+   layouts but the current one, so follow the owner, through the
+   INSERT/POLYLINE of an ATTRIB/VERTEX/SEQEND. Without 67, the paper space
+   entities and VIEWPORTs land in model space (a*cad: "INTERNAL ERROR:
+   !dbr12dxfin.cpp@2505"). */
+static int
+dxf_r12_in_pspace (const Dwg_Object *restrict obj)
+{
+  Dwg_Data *dwg = obj->parent;
+  const Dwg_Object *ps = dwg_paper_space_object (dwg);
+  const Dwg_Object *o = obj;
+  int depth = 0;
+  while (o && o->supertype == DWG_SUPERTYPE_ENTITY && o->tio.entity
+         && depth++ < 3)
+    {
+      const Dwg_Object_Entity *e = o->tio.entity;
+      if (e->entmode == 1)
+        return 1;
+      if (e->entmode == 2 || !e->ownerhandle || !e->ownerhandle->absolute_ref)
+        return 0;
+      if (ps && e->ownerhandle->absolute_ref == ps->handle.value)
+        return 1;
+      o = dwg_ref_object (dwg, e->ownerhandle);
+    }
+  return 0;
+}
+
 static int
 dxf_common_entity_handle_data (Bit_Chain *restrict dat,
                                const Dwg_Object *restrict obj)
@@ -3535,6 +3991,239 @@ dxf_common_entity_handle_data (Bit_Chain *restrict dat,
 }
 
 #  ifndef DWG_PLUGIN_SPEC
+
+/* r12 from r13+ is written with $HANDLING 1, and then a*cad needs a handle
+   on every entity ("No database handle specified for object"). The records
+   down-converted here get new handles above all existing ones, and
+   $HANDSEED is raised by an upper bound of their number before the header
+   is written (dxf_r12_handles_init), restored after the output. */
+static BITCODE_RLL r12_next_handle = 0;
+
+static BITCODE_RLL
+dxf_r12_bound (const Dwg_Object *restrict obj)
+{
+  switch (obj->fixedtype)
+    {
+    case DWG_TYPE_ELLIPSE:
+      return 66 + 2;
+    case DWG_TYPE_SPLINE:
+      {
+        const Dwg_Entity_SPLINE *s = obj->tio.entity->tio.SPLINE;
+        BITCODE_RLL n = (BITCODE_RLL)s->num_ctrl_pts * 8;
+        if (n < 16)
+          n = 16;
+        if (n > 4096)
+          n = 4096;
+        return n + 1 + s->num_fit_pts + 2;
+      }
+    case DWG_TYPE_LEADER:
+      return (BITCODE_RLL)obj->tio.entity->tio.LEADER->num_points + 2;
+    default:
+      return 0;
+    }
+}
+
+static BITCODE_RLL
+dxf_r12_handles_init (Dwg_Data *restrict dwg)
+{
+  BITCODE_RLL max = 0, extra = 0;
+  BITCODE_BL i;
+  for (i = 0; i < dwg->num_objects; i++)
+    {
+      const Dwg_Object *o = &dwg->object[i];
+      if (o->handle.value > max)
+        max = o->handle.value;
+      if (o->supertype == DWG_SUPERTYPE_ENTITY && o->tio.entity)
+        extra += dxf_r12_bound (o);
+    }
+  if (dwg->header_vars.HANDSEED
+      && dwg->header_vars.HANDSEED->absolute_ref > max)
+    max = dwg->header_vars.HANDSEED->absolute_ref;
+  r12_next_handle = max + 1;
+  return r12_next_handle + extra;
+}
+
+static void
+dxf_r12_record (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
+                const char *restrict name)
+{
+  fprintf (dat->fh, "  0\r\n%s\r\n", name);
+  if (obj->parent->header_vars.HANDLING && r12_next_handle)
+    fprintf (dat->fh, "%3i\r\n" FMT_H "\r\n", 5, r12_next_handle++);
+  (void)dxf_common_entity_handle_data (dat, obj);
+}
+
+static void
+dxf_r12_point (Bit_Chain *restrict dat, const double x, const double y,
+               const double z, const int dxf)
+{
+  VALUE_RD (x, dxf);
+  VALUE_RD (y, dxf + 10);
+  VALUE_RD (z, dxf + 20);
+}
+
+/* a 3D polyline in WCS, so no OCS is needed */
+static void
+dxf_r12_polyline3d (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
+                    const BITCODE_3DPOINT *restrict pts, const BITCODE_BL num,
+                    const int closed)
+{
+  BITCODE_BL i;
+  if (num < 2)
+    return;
+  dxf_r12_record (dat, obj, "POLYLINE");
+  VALUE_RS (1, 66);
+  dxf_r12_point (dat, 0.0, 0.0, 0.0, 10);
+  VALUE_RS (closed ? 9 : 8, 70);
+  for (i = 0; i < num; i++)
+    {
+      dxf_r12_record (dat, obj, "VERTEX");
+      dxf_r12_point (dat, pts[i].x, pts[i].y, pts[i].z, 10);
+      VALUE_RS (32, 70);
+    }
+  dxf_r12_record (dat, obj, "SEQEND");
+}
+
+static int
+dxf_r12_ELLIPSE (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  const Dwg_Entity_ELLIPSE *_obj = obj->tio.entity->tio.ELLIPSE;
+  BITCODE_3DPOINT n = _obj->extrusion, minor, *pts;
+  double len, t0 = _obj->start_angle, t1 = _obj->end_angle;
+  BITCODE_BL num, i;
+  int full;
+  len = sqrt (n.x * n.x + n.y * n.y + n.z * n.z);
+  if (len < 1e-12)
+    {
+      n.x = n.y = 0.0;
+      n.z = 1.0;
+      len = 1.0;
+    }
+  // minor axis = normal x major * ratio
+  minor.x = (n.y * _obj->sm_axis.z - n.z * _obj->sm_axis.y) / len
+            * _obj->axis_ratio;
+  minor.y = (n.z * _obj->sm_axis.x - n.x * _obj->sm_axis.z) / len
+            * _obj->axis_ratio;
+  minor.z = (n.x * _obj->sm_axis.y - n.y * _obj->sm_axis.x) / len
+            * _obj->axis_ratio;
+  while (t1 <= t0)
+    t1 += 2.0 * M_PI;
+  full = (t1 - t0) >= 2.0 * M_PI - 1e-9;
+  num = (BITCODE_BL)ceil (64.0 * (t1 - t0) / (2.0 * M_PI));
+  if (num < 4)
+    num = 4;
+  pts = (BITCODE_3DPOINT *)calloc (num + 1, sizeof (BITCODE_3DPOINT));
+  if (!pts)
+    return DWG_ERR_OUTOFMEM;
+  for (i = 0; i <= num; i++)
+    {
+      const double t = t0 + (t1 - t0) * i / num;
+      pts[i].x
+          = _obj->center.x + _obj->sm_axis.x * cos (t) + minor.x * sin (t);
+      pts[i].y
+          = _obj->center.y + _obj->sm_axis.y * cos (t) + minor.y * sin (t);
+      pts[i].z
+          = _obj->center.z + _obj->sm_axis.z * cos (t) + minor.z * sin (t);
+    }
+  dxf_r12_polyline3d (dat, obj, pts, full ? num : num + 1, full);
+  free (pts);
+  return 0;
+}
+
+#  define R12_MAX_DEGREE 16
+static int
+dxf_r12_SPLINE (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  const Dwg_Entity_SPLINE *_obj = obj->tio.entity->tio.SPLINE;
+  const BITCODE_BL nc = _obj->num_ctrl_pts;
+  const int p = _obj->degree;
+  if (nc >= 2 && p >= 1 && p <= R12_MAX_DEGREE && _obj->ctrl_pts && _obj->knots
+      && _obj->num_knots == nc + p + 1)
+    {
+      // de Boor in homogeneous coordinates
+      const double u0 = _obj->knots[p], u1 = _obj->knots[nc];
+      BITCODE_BL num = nc * 8, i;
+      BITCODE_3DPOINT *pts;
+      if (num < 16)
+        num = 16;
+      if (num > 4096)
+        num = 4096;
+      if (!(u1 > u0))
+        return 0;
+      pts = (BITCODE_3DPOINT *)calloc (num + 1, sizeof (BITCODE_3DPOINT));
+      if (!pts)
+        return DWG_ERR_OUTOFMEM;
+      for (i = 0; i <= num; i++)
+        {
+          double d[R12_MAX_DEGREE + 1][4];
+          const double u = u0 + (u1 - u0) * i / num;
+          BITCODE_BL k = (BITCODE_BL)p;
+          int j, r;
+          while (k + 1 < nc && _obj->knots[k + 1] <= u)
+            k++;
+          for (j = 0; j <= p; j++)
+            {
+              const Dwg_SPLINE_control_point *c = &_obj->ctrl_pts[k - p + j];
+              const double w = _obj->rational && c->w > 0.0 ? c->w : 1.0;
+              d[j][0] = c->x * w;
+              d[j][1] = c->y * w;
+              d[j][2] = c->z * w;
+              d[j][3] = w;
+            }
+          for (r = 1; r <= p; r++)
+            for (j = p; j >= r; j--)
+              {
+                const double a0 = _obj->knots[k - p + j];
+                const double a1 = _obj->knots[k + 1 + j - r];
+                const double alpha = a1 > a0 ? (u - a0) / (a1 - a0) : 0.0;
+                int m;
+                for (m = 0; m < 4; m++)
+                  d[j][m] = (1.0 - alpha) * d[j - 1][m] + alpha * d[j][m];
+              }
+          if (d[p][3] == 0.0)
+            d[p][3] = 1.0;
+          pts[i].x = d[p][0] / d[p][3];
+          pts[i].y = d[p][1] / d[p][3];
+          pts[i].z = d[p][2] / d[p][3];
+        }
+      dxf_r12_polyline3d (dat, obj, pts, num + 1, 0);
+      free (pts);
+    }
+  else if (_obj->num_fit_pts >= 2 && _obj->fit_pts)
+    dxf_r12_polyline3d (dat, obj, _obj->fit_pts, _obj->num_fit_pts, 0);
+  else
+    LOG_WARN ("r12: SPLINE " FORMAT_HV " without usable points left out",
+              obj->handle.value);
+  return 0;
+}
+
+static int
+dxf_r12_LEADER (Bit_Chain *restrict dat, const Dwg_Object *restrict obj)
+{
+  const Dwg_Entity_LEADER *_obj = obj->tio.entity->tio.LEADER;
+  if (_obj->num_points >= 2 && _obj->points)
+    dxf_r12_polyline3d (dat, obj, _obj->points, _obj->num_points, 0);
+  return 0;
+}
+
+/* a*cad rejects a r12 DXF on the first entity r12 does not have, and
+   saves them exploded. Here ELLIPSE, SPLINE and LEADER as 3D polylines. */
+static int
+dxf_r12_downconvert_entity (Bit_Chain *restrict dat,
+                            const Dwg_Object *restrict obj)
+{
+  switch (obj->fixedtype)
+    {
+    case DWG_TYPE_ELLIPSE:
+      return dxf_r12_ELLIPSE (dat, obj);
+    case DWG_TYPE_SPLINE:
+      return dxf_r12_SPLINE (dat, obj);
+    case DWG_TYPE_LEADER:
+      return dxf_r12_LEADER (dat, obj);
+    default:
+      return 0;
+    }
+}
 
 RETURNS_NONNULL
 const char *
@@ -3755,9 +4444,9 @@ dxf_tables_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
         TABLE_WRITE_FIXUP_NUMENTRIES (VPORT);
         error |= dwg_dxf_VPORT_CONTROL (dat, ctrl);
         _ctrl->num_entries = num_entries;
-        // TODO how far back can DXF read 1000?
-        if (dat->version >= R_13b1 && dat->version != dat->from_version
-            && dat->from_version >= R_2000)
+        // Not before r13: a*cad rejects EED (1001) in an r12 table head.
+        if (dat->version != dat->from_version && dat->from_version >= R_2000
+            && dat->version >= R_13b1)
           {
             /* if saved from newer version, eg. AC1032: */
             VALUE_TVc ("ACAD", 1001) VALUE_TVc ("DbSaveVer", 1000) VALUE_RS (
@@ -3792,21 +4481,24 @@ dxf_tables_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
         TABLE_WRITE_FIXUP_NUMENTRIES (LTYPE);
         error |= dwg_dxf_LTYPE_CONTROL (dat, ctrl);
         _ctrl->num_entries = num_entries;
-        SINCE (R_12)
-        {
-          // first the 2 builtin ltypes: ByBlock, ByLayer, which don't count
-          // for num_entries
-          if ((obj = dwg_ref_object (dwg, dwg->header_vars.LTYPE_BYBLOCK))
-              && obj->fixedtype == DWG_TYPE_LTYPE)
-            {
-              error |= dwg_dxf_LTYPE (dat, obj);
-            }
-          if ((obj = dwg_ref_object (dwg, dwg->header_vars.LTYPE_BYLAYER))
-              && obj->fixedtype == DWG_TYPE_LTYPE)
-            {
-              error |= dwg_dxf_LTYPE (dat, obj);
-            }
-        }
+        // not in r12 from r13+, as a*cad writes it (else AUDIT reports a
+        // duplicate BYBLOCK linetype)
+        if (dat->version >= R_12
+            && !(dat->version < R_13b1 && dat->from_version >= R_13b1))
+          {
+            // first the 2 builtin ltypes: ByBlock, ByLayer, which don't count
+            // for num_entries
+            if ((obj = dwg_ref_object (dwg, dwg->header_vars.LTYPE_BYBLOCK))
+                && obj->fixedtype == DWG_TYPE_LTYPE)
+              {
+                error |= dwg_dxf_LTYPE (dat, obj);
+              }
+            if ((obj = dwg_ref_object (dwg, dwg->header_vars.LTYPE_BYLAYER))
+                && obj->fixedtype == DWG_TYPE_LTYPE)
+              {
+                error |= dwg_dxf_LTYPE (dat, obj);
+              }
+          }
         // here LTYPE_CONTINUOUS is already included
         for (i = 0; i < num_entries; i++)
           {
@@ -4188,7 +4880,11 @@ dxf_block_write (Bit_Chain *restrict dat, const Dwg_Object *restrict hdr,
   else
     obj = get_first_owned_entity (hdr); // first_entity or entities[0]
 
-  if (dat->version < R_13b1 && obj)
+  // a pre-r13 source only. From r13+, dwg_dxf_object writes the
+  // VERTEX/ATTRIB/SEQEND of a POLYLINE/INSERT itself, and the pre-r13 child
+  // scan of dxf_block_write would write the attribs a second time, after
+  // the SEQEND.
+  if (dat->version < R_13b1 && dat->from_version < R_13b1 && obj)
     {
       // Pre-R13: SEQEND/VERTEX are not in _hdr->entities[].
       // Iterate objects and for each POLYLINE/INSERT directly owned
@@ -4254,7 +4950,10 @@ dxf_block_write (Bit_Chain *restrict dat, const Dwg_Object *restrict hdr,
       while (obj)
         {
           if (obj->supertype == DWG_SUPERTYPE_ENTITY
-              && obj->fixedtype != DWG_TYPE_ENDBLK && obj->tio.entity != NULL
+              && obj->fixedtype != DWG_TYPE_ENDBLK
+              && obj->fixedtype != DWG_TYPE_BLOCK && obj->tio.entity != NULL
+              && !is_attrib_vertex (obj->fixedtype)
+              && obj->fixedtype != DWG_TYPE_SEQEND
               && (obj->tio.entity->entmode != 2
                   || (obj->tio.entity->ownerhandle != NULL
                       && obj->tio.entity->ownerhandle->absolute_ref
@@ -4450,7 +5149,15 @@ dxf_entities_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
       while (obj)
         {
           int i = obj->index;
-          error |= dwg_dxf_object (dat, obj, &i);
+          // a BLOCK/ENDBLK in an entity list belongs to BLOCKS only
+          if (obj->fixedtype != DWG_TYPE_BLOCK
+              && obj->fixedtype != DWG_TYPE_ENDBLK
+              // written by their POLYLINE/INSERT, also the VERTEX of a
+              // converted LWPOLYLINE (r12 has no VERTEX outside a
+              // POLYLINE)
+              && !is_attrib_vertex (obj->fixedtype)
+              && obj->fixedtype != DWG_TYPE_SEQEND)
+            error |= dwg_dxf_object (dat, obj, &i);
           obj = get_next_owned_block_entity (ms, obj); // until last_entity
         }
       if (ps)
@@ -4459,7 +5166,11 @@ dxf_entities_write (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
           while (obj)
             {
               int i = obj->index;
-              error |= dwg_dxf_object (dat, obj, &i);
+              if (obj->fixedtype != DWG_TYPE_BLOCK
+                  && obj->fixedtype != DWG_TYPE_ENDBLK
+                  && !is_attrib_vertex (obj->fixedtype)
+                  && obj->fixedtype != DWG_TYPE_SEQEND)
+                error |= dwg_dxf_object (dat, obj, &i);
               obj = get_next_owned_block_entity (ps, obj);
             }
         }
@@ -4929,6 +5640,8 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   const int minimal = dwg->opts & DWG_OPTS_MINIMAL;
   int error;
   bool repeat_blocks;
+  BITCODE_RS old_handling;
+  BITCODE_RLL old_handseed;
   // struct Dwg_Header *obj = &dwg->header;
 
   loglevel = dwg->opts & DWG_OPTS_LOGLEVEL;
@@ -4943,8 +5656,6 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   preR13_skipped = 0;
   if (dat->from_version >= R_13b1 && dat->version < R_13b1)
     {
-      // every r13+ entity has a handle
-      dwg->header_vars.HANDLING = 1;
       error = fill_owned_entities (dwg);
       if (error < DWG_ERR_CRITICAL)
         error = downconvert_LWPOLYLINE (dwg);
@@ -4973,6 +5684,23 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
   if (dwg->header.version <= R_2000 && dwg->header.from_version > R_2000)
     dwg_fixup_BLOCKS_entities (dwg);
 
+  if (dat->version < R_2000 && dat->from_version >= R_2000)
+    dxf_old_names_init (dat, dwg);
+  // r12 from r13+: the entities have handles, which their EED 1005 refer
+  // to. a*cad writes $HANDLING 1 and the entity handles (with 0, AUDIT
+  // reports unknown XData handles). Restored at the end of dwg_write_dxf.
+  old_handling = dwg->header_vars.HANDLING;
+  old_handseed = dwg->header_vars.HANDSEED
+                     ? dwg->header_vars.HANDSEED->absolute_ref
+                     : 0;
+  if (dat->version < R_13b1 && dat->from_version >= R_13b1)
+    {
+      const BITCODE_RLL seed = dxf_r12_handles_init (dwg);
+      dwg->header_vars.HANDLING = 1;
+      if (dwg->header_vars.HANDSEED)
+        dwg->header_vars.HANDSEED->absolute_ref
+            = dwg->header_vars.HANDSEED->handleref.value = seed;
+    }
   VALUE_TEXT_U8 (dwg_api_package_string (), 999);
 
   // A minimal header requires only $ACADVER, $HANDSEED, and then ENTITIES
@@ -5031,9 +5759,22 @@ dwg_write_dxf (Bit_Chain *restrict dat, Dwg_Data *restrict dwg)
     LOG_WARN ("%u entities skipped, which a pre-R13 DXF does not have",
               preR13_skipped);
   dxf_skip_free ();
+  dxf_old_names_free ();
+  dwg->header_vars.HANDLING = old_handling;
+  if (dwg->header_vars.HANDSEED)
+    dwg->header_vars.HANDSEED->absolute_ref
+        = dwg->header_vars.HANDSEED->handleref.value = old_handseed;
+  r12_next_handle = 0;
+
   return 0;
 fail:
   dxf_skip_free ();
+  dxf_old_names_free ();
+  dwg->header_vars.HANDLING = old_handling;
+  if (dwg->header_vars.HANDSEED)
+    dwg->header_vars.HANDSEED->absolute_ref
+        = dwg->header_vars.HANDSEED->handleref.value = old_handseed;
+  r12_next_handle = 0;
   return 1;
 }
 AFL_GCC_POP
