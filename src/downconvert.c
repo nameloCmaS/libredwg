@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
 #include <assert.h>
 
 #include "common.h"
@@ -53,6 +54,40 @@ Dwg_Entity_BLOCK *dwg_add_BLOCK (Dwg_Object_BLOCK_HEADER *restrict hdr,
 Dwg_Entity_ENDBLK *dwg_add_ENDBLK (Dwg_Object_BLOCK_HEADER *restrict hdr);
 int dwg_insert_entity (Dwg_Object_BLOCK_HEADER *restrict hdr,
                        Dwg_Object *restrict obj);
+Dwg_Object *dwg_obj_generic_to_object (const void *restrict obj,
+                                       int *restrict error);
+Dwg_Object_DICTIONARY *dwg_add_DICTIONARY (Dwg_Data *restrict dwg,
+                                           const char *restrict name,
+                                           const char *restrict text,
+                                           const BITCODE_RLL absolute_ref);
+Dwg_Object_DICTIONARY *
+dwg_add_DICTIONARY_item (Dwg_Object_DICTIONARY *_obj,
+                         const char *restrict text,
+                         const BITCODE_RLL absolute_ref);
+Dwg_Object_XRECORD *dwg_add_XRECORD (Dwg_Object_DICTIONARY *restrict dict,
+                                     const char *restrict keyword);
+Dwg_Object_XRECORD *dwg_add_XRECORD_int8 (Dwg_Object_XRECORD *restrict _obj,
+                                          const short dxf,
+                                          const BITCODE_RC value);
+Dwg_Object_XRECORD *dwg_add_XRECORD_int16 (Dwg_Object_XRECORD *restrict _obj,
+                                           const short dxf,
+                                           const BITCODE_BS value);
+Dwg_Object_XRECORD *dwg_add_XRECORD_int32 (Dwg_Object_XRECORD *restrict _obj,
+                                           const short dxf,
+                                           const BITCODE_BL value);
+Dwg_Object_XRECORD *dwg_add_XRECORD_real (Dwg_Object_XRECORD *restrict _obj,
+                                          const short dxf,
+                                          const BITCODE_BD value);
+Dwg_Object_XRECORD *dwg_add_XRECORD_binary (Dwg_Object_XRECORD *restrict _obj,
+                                            const short dxf, const int size,
+                                            const BITCODE_RC *data);
+Dwg_Object_XRECORD *dwg_add_XRECORD_string (Dwg_Object_XRECORD *restrict _obj,
+                                            const short dxf,
+                                            const BITCODE_BS len,
+                                            const char *restrict str);
+Dwg_Object_XRECORD *dwg_add_XRECORD_handle (Dwg_Object_XRECORD *restrict _obj,
+                                            const short dxf,
+                                            const Dwg_Handle hdl);
 
 /* Restore the linked list used by R13-R2000 after moving owned entities. */
 static int
@@ -3489,6 +3524,1204 @@ dwg_convert_DIMSTYLE_vars (Dwg_Data *restrict dwg,
       else
         dimstyle_eed_to_vars (dwg, obj);
     }
+}
+
+/* Round-trip data: a*cad keeps the fields an older release has not as EED,
+   as the ACAD_XREC_ROUNDTRIP XRECORD of the extension dictionary and as the
+   ACAD_2007HEADERVARS_RT dictionary, and sets the fields from it again when
+   saving to a newer release. */
+
+static bool
+eed_item_40 (Dwg_Eed *restrict eed, const double value)
+{
+  if (!eed_item (eed, 40, 1 + sizeof (double)))
+    return false;
+  eed->data->u.eed_40.real = value;
+  return true;
+}
+
+static bool
+eed_item_71 (Dwg_Eed *restrict eed, const BITCODE_RL value)
+{
+  if (!eed_item (eed, 71, 5))
+    return false;
+  eed->data->u.eed_71.rl = value;
+  return true;
+}
+
+static bool
+eed_item_5 (Dwg_Eed *restrict eed, const BITCODE_RLL ref)
+{
+  if (!eed_item (eed, 5, 9))
+    return false;
+  eed->data->u.eed_5.entity = ref;
+  return true;
+}
+
+static bool
+eed_item_0 (Dwg_Eed *restrict eed, const char *restrict str,
+            const BITCODE_RS codepage)
+{
+  const size_t len = strlen (str);
+  if (!eed_item (eed, 0, offsetof (Dwg_Eed_Data, u.eed_0.string) + len + 1))
+    return false;
+  eed->data->u.eed_0.length = (BITCODE_RS)len;
+  eed->data->u.eed_0.codepage = codepage;
+  memcpy (eed->data->u.eed_0.string, str, len + 1);
+  return true;
+}
+
+// the next item of eed, with n the count so far
+#define EED_ADD(code, ...) eed_item_##code (&eed[n++], __VA_ARGS__)
+// a 1070 group code, then its value
+#define EED_ADD_PAIR(dxf, code, value)                                        \
+  EED_ADD (70, dxf);                                                          \
+  EED_ADD (code, value)
+
+static bool
+eed_is_string (const Dwg_Eed_Data *restrict data, const char *restrict str)
+{
+  const size_t len = strlen (str);
+  if (!data || data->code != 0 || data->u.eed_0.length != len)
+    return false;
+  if (data->u.eed_0.is_tu)
+    {
+      for (size_t i = 0; i < len; i++)
+        if (data->u.eed_0_r2007.string[i] != (DWGCHAR)str[i])
+          return false;
+      return true;
+    }
+  return memcmp (data->u.eed_0.string, str, len) == 0;
+}
+
+// The item after the item i, if of the same section and with this code.
+static const Dwg_Eed_Data *
+eed_next (const Dwg_Eed *restrict eed, const BITCODE_BL num_eed,
+          const BITCODE_BL i, const BITCODE_RC code)
+{
+  const Dwg_Eed_Data *data
+      = i + 1 < num_eed && !eed[i + 1].size ? eed[i + 1].data : NULL;
+  return data && data->code == code ? data : NULL;
+}
+
+static bool
+eed_has_string (const Dwg_Eed *restrict eed, const BITCODE_BL num_eed,
+                const BITCODE_RLL app, const char *restrict str)
+{
+  BITCODE_RLL a = 0;
+  for (BITCODE_BL i = 0; i < num_eed; i++)
+    {
+      if (eed[i].size)
+        a = eed[i].handle.value;
+      if (a == app && eed_is_string (eed[i].data, str))
+        return true;
+    }
+  return false;
+}
+
+// Insert n empty items at the end of the section of the app, or as a new
+// section. Returns the first new item, or NULL on out of memory.
+static Dwg_Eed *
+eed_insert (Dwg_Eed *restrict *restrict eedp, BITCODE_BL *restrict num_eed,
+            const BITCODE_RLL app, const BITCODE_BL n)
+{
+  const BITCODE_BL num = *num_eed;
+  BITCODE_BL start = num, at = num;
+  Dwg_Eed *eed;
+  for (BITCODE_BL i = 0; i < num; i++)
+    if ((*eedp)[i].size && (*eedp)[i].handle.value == app)
+      {
+        start = i;
+        for (at = i + 1; at < num && !(*eedp)[at].size; at++)
+          ;
+        break;
+      }
+  if (!eed_extend (eedp, num_eed, n))
+    return NULL;
+  eed = *eedp;
+  memmove (&eed[at + n], &eed[at], (num - at) * sizeof (Dwg_Eed));
+  memset (&eed[at], 0, n * sizeof (Dwg_Eed));
+  if (start == num)
+    dwg_add_handle (&eed[at].handle, 5, app, NULL);
+  else
+    {
+      // the section is written from its items
+      free (eed[start].raw);
+      eed[start].raw = NULL;
+    }
+  eed[start].size = 1; // the encoder sums the items
+  return &eed[at];
+}
+
+// Remove the items from .. to-1 of the section at start.
+static void
+eed_remove (Dwg_Eed *restrict *restrict eedp, BITCODE_BL *restrict num_eed,
+            const BITCODE_BL start, const BITCODE_BL from, const BITCODE_BL to)
+{
+  Dwg_Eed *eed = *eedp;
+  BITCODE_BL end = start + 1;
+  while (end < *num_eed && !eed[end].size)
+    end++;
+  if (from > start || to < end)
+    {
+      free (eed[start].raw);
+      eed[start].raw = NULL;
+      if (from == start)
+        {
+          eed[to].handle = eed[start].handle;
+          eed[to].size = eed[start].size;
+        }
+    }
+  for (BITCODE_BL i = from; i < to; i++)
+    {
+      free (eed[i].data);
+      free (eed[i].raw);
+    }
+  memmove (&eed[from], &eed[to], (*num_eed - to) * sizeof (Dwg_Eed));
+  *num_eed -= to - from;
+  if (!*num_eed)
+    {
+      free (*eedp);
+      *eedp = NULL;
+    }
+}
+
+// An AcCmColor as binary data: RL size, RL 1, RL method and color, 12 zeros
+static void
+rt_color_to_bytes (unsigned char *restrict d, const Dwg_Color *restrict color)
+{
+  const BITCODE_BL rgbm = dimstyle_color_rgbm (color);
+  memset (d, 0, DSTYLE_COLOR_SIZE);
+  d[0] = DSTYLE_COLOR_SIZE;
+  d[4] = 1;
+  d[8] = rgbm & 0xff;
+  d[9] = (rgbm >> 8) & 0xff;
+  d[10] = (rgbm >> 16) & 0xff;
+  d[11] = (rgbm >> 24) & 0xff;
+}
+
+static void
+rt_color_from_bytes (Dwg_Color *restrict color,
+                     const unsigned char *restrict d, const unsigned len)
+{
+  if (!d || len < 12)
+    return;
+  color->rgb = (BITCODE_BL)d[8] | ((BITCODE_BL)d[9] << 8)
+               | ((BITCODE_BL)d[10] << 16) | ((BITCODE_BL)d[11] << 24);
+  color->method = (Dwg_Color_Method)(color->rgb >> 24);
+  color->index = color->method == 0xc0   ? 256
+                 : color->method == 0xc1 ? 0
+                 : color->method == 0xc2
+                     ? (BITCODE_BSd)bit_nearest_aci (color->rgb & 0xffffff)
+                     : (BITCODE_BSd)(color->rgb & 0xff);
+}
+
+// The item of a DICTIONARY, the key case-insensitive.
+static Dwg_Object *
+rt_dict_item (Dwg_Data *restrict dwg, const BITCODE_RLL dict,
+              const char *restrict name)
+{
+  Dwg_Object *obj = dict ? dwg_resolve_handle (dwg, dict) : NULL;
+  Dwg_Object_DICTIONARY *_obj;
+  if (!obj || obj->fixedtype != DWG_TYPE_DICTIONARY || !obj->tio.object
+      || !(_obj = obj->tio.object->tio.DICTIONARY) || !_obj->texts
+      || !_obj->itemhandles)
+    return NULL;
+  for (BITCODE_BL i = 0; i < _obj->numitems; i++)
+    {
+      char *u8;
+      int eq;
+      if (!_obj->texts[i] || !_obj->itemhandles[i])
+        continue;
+      u8 = bit_T_to_utf8 (_obj->texts[i]);
+      eq = u8 && !strcasecmp (u8, name);
+      bit_free_T_utf8 (u8, _obj->texts[i]);
+      if (eq)
+        return dwg_resolve_handle (dwg, _obj->itemhandles[i]->absolute_ref);
+    }
+  return NULL;
+}
+
+static Dwg_Object *
+rt_nod (Dwg_Data *restrict dwg)
+{
+  BITCODE_H nod = dwg->header_vars.DICTIONARY_NAMED_OBJECT;
+  return nod && nod->absolute_ref
+             ? dwg_resolve_handle (dwg, nod->absolute_ref)
+             : dwg_get_first_object (dwg, DWG_TYPE_DICTIONARY);
+}
+
+static Dwg_Object *
+rt_nod_item (Dwg_Data *restrict dwg, const char *restrict name)
+{
+  Dwg_Object *nod = rt_nod (dwg);
+  return nod ? rt_dict_item (dwg, nod->handle.value, name) : NULL;
+}
+
+static BITCODE_RLL
+rt_visualstyle (Dwg_Data *restrict dwg, const char *restrict name)
+{
+  Dwg_Object *dict = rt_nod_item (dwg, "ACAD_VISUALSTYLE");
+  Dwg_Object *vs = dict ? rt_dict_item (dwg, dict->handle.value, name) : NULL;
+  return vs ? vs->handle.value : 0;
+}
+
+static void
+rt_owner (Dwg_Data *restrict dwg, Dwg_Object *restrict obj,
+          const BITCODE_RLL owner, const bool reactor)
+{
+  Dwg_Object_Object *oo = obj->tio.object;
+  oo->ownerhandle = dwg_add_handleref (dwg, 4, owner, NULL);
+  if (reactor && !oo->num_reactors)
+    {
+      oo->reactors = (BITCODE_H *)calloc (1, sizeof (BITCODE_H));
+      if (oo->reactors)
+        {
+          oo->reactors[0] = dwg_add_handleref (dwg, 4, owner, NULL);
+          oo->num_reactors = 1;
+        }
+    }
+}
+
+// A new XRECORD in the DICTIONARY, owned by it.
+static Dwg_Object_XRECORD *
+rt_xrecord (Dwg_Data *restrict dwg, Dwg_Object_DICTIONARY *restrict dict,
+            const char *restrict key)
+{
+  int error;
+  Dwg_Object *dictobj = dwg_obj_generic_to_object (dict, &error);
+  BITCODE_RLL owner = dictobj ? dictobj->handle.value : 0;
+  Dwg_Object_XRECORD *xrec = dwg_add_XRECORD (dict, key);
+  Dwg_Object *obj = xrec ? dwg_obj_generic_to_object (xrec, &error) : NULL;
+  if (!obj)
+    return NULL;
+  rt_owner (dwg, obj, owner, true);
+  xrec->cloning = 1;
+  return xrec;
+}
+
+// The size of the data as written before r2007.
+static void
+rt_xdata_size (Dwg_Object_XRECORD *restrict xrec)
+{
+  BITCODE_BL size = 0;
+  for (const Dwg_Resbuf *rb = xrec->xdata; rb; rb = rb->nextrb)
+    switch (dwg_resbuf_value_type (rb->type))
+      {
+      case DWG_VT_STRING:
+        size += 5 + rb->value.str.size;
+        break;
+      case DWG_VT_BINARY:
+        size += 3 + rb->value.str.size;
+        break;
+      case DWG_VT_BOOL:
+      case DWG_VT_INT8:
+        size += 3;
+        break;
+      case DWG_VT_INT16:
+        size += 4;
+        break;
+      case DWG_VT_INT32:
+        size += 6;
+        break;
+      case DWG_VT_POINT3D:
+        size += 26;
+        break;
+      default: // 8 bytes
+        size += 10;
+        break;
+      }
+  xrec->xdata_size = size;
+}
+
+static void
+rt_add_XRECORD_handle (Dwg_Object_XRECORD *restrict xrec, const short dxf,
+                       const BITCODE_H ref)
+{
+  Dwg_Handle h = { 0 };
+  h.value = ref ? ref->absolute_ref : 0;
+  dwg_add_XRECORD_handle (xrec, dxf, h);
+}
+
+static void
+rt_add_XRECORD_color (Dwg_Object_XRECORD *restrict xrec, const short dxf,
+                      const Dwg_Color *restrict color)
+{
+  unsigned char d[DSTYLE_COLOR_SIZE];
+  rt_color_to_bytes (d, color);
+  dwg_add_XRECORD_binary (xrec, dxf, sizeof (d), d);
+}
+
+// a field to and from a round-trip value
+#define RT_ADD_int8(xrec, dxf, field) dwg_add_XRECORD_int8 (xrec, dxf, field)
+#define RT_ADD_int16(xrec, dxf, field) dwg_add_XRECORD_int16 (xrec, dxf, field)
+#define RT_ADD_real(xrec, dxf, field) dwg_add_XRECORD_real (xrec, dxf, field)
+#define RT_ADD_handle(xrec, dxf, field) rt_add_XRECORD_handle (xrec, dxf, field)
+#define RT_ADD_color(xrec, dxf, field)                                        \
+  rt_add_XRECORD_color (xrec, dxf, &(field))
+#define RT_SET_int8(field, rb) (field) = (rb)->value.i8
+#define RT_SET_int16(field, rb) (field) = (rb)->value.i16
+#define RT_SET_real(field, rb) (field) = (rb)->value.dbl
+#define RT_SET_handle(field, rb)                                              \
+  (field) = dwg_add_handleref (dwg, 5, (rb)->value.absref, NULL)
+#define RT_SET_color(field, rb)                                               \
+  rt_color_from_bytes (&(field), (const unsigned char *)(rb)->value.str.u.data, \
+                       (rb)->value.str.size)
+#define RT_IS_DEFAULT_int16(field, def) ((field) == (def))
+#define RT_IS_DEFAULT_real(field, def) ((field) == (def))
+#define RT_IS_DEFAULT_handle(field, def) rt_is_default_handle (dwg, field, def)
+#define RT_IS_DEFAULT_color(field, def) rt_is_default_color (&(field), def)
+
+/* The r2007+ header variables in the ACAD_2007HEADERVARS_RT dictionary, one
+   XRECORD each, when not at their default: name, group code, type, default
+   (a visual style by its name). */
+#define HEADER_VARS_RT(VAR)                                                   \
+  VAR (DIMFXL, 40, real, 1.0)                                                 \
+  VAR (DIMJOGANG, 40, real, M_PI / 4)                                         \
+  VAR (DIMTFILL, 70, int16, 0)                                                \
+  VAR (DIMLTYPE, 340, handle, NULL)                                           \
+  VAR (DIMLTEX1, 340, handle, NULL)                                           \
+  VAR (DIMLTEX2, 340, handle, NULL)                                           \
+  VAR (INTERFERECOLOR, 1004, color, 1)                                        \
+  VAR (INTERFEREOBJVS, 340, handle, "Realistic")                              \
+  VAR (INTERFEREVPVS, 340, handle, "Wireframe")
+
+/* The sections of the ACAD_XREC_ROUNDTRIP XRECORD: a 102 with the name, then
+   the value. The r2004+ fields of a LAYOUT or PLOTSETTINGS: */
+#define PLOTSETTINGS_RT(SECTION)                                              \
+  SECTION ("SHADEPLOT", 70, int16, shadeplot_type)                            \
+  SECTION ("SHADEPLOTRESLEVEL", 70, int16, shadeplot_reslevel)                \
+  SECTION ("SHADEPLOTCUSTOMDPI", 70, int16, shadeplot_customdpi)
+// the r2007+ VIEWPORT fields, after VISUALSTYLE and GRIDDISPLAY
+#define VIEWPORT_RT(SECTION)                                                  \
+  SECTION ("GRIDMAJOR", 70, int16, grid_major)                                \
+  SECTION ("DEFAULTLIGHTING", 280, int8, use_default_lights)                  \
+  SECTION ("DEFAULTLIGHTINGTYPE", 70, int16, default_lighting_type)           \
+  SECTION ("BRIGHTNESS", 141, real, brightness)                               \
+  SECTION ("CONTRAST", 142, real, contrast)
+
+#define SECTION_TO_XRECORD(name, dxf, vtype, field)                           \
+  rt_xrecord_section (xrec, name);                                            \
+  RT_ADD_##vtype (xrec, dxf, _obj->field);
+#define SECTION_FROM_XRECORD(name, dxf, vtype, field)                         \
+  if ((v = rt_section (rb, name)) && v->type == dxf)                          \
+    RT_SET_##vtype (_obj->field, v);
+
+static bool
+rt_is_default_handle (Dwg_Data *restrict dwg, const BITCODE_H ref,
+                      const char *restrict vs)
+{
+  if (!ref || !ref->absolute_ref)
+    return true;
+  return vs && rt_visualstyle (dwg, vs) == ref->absolute_ref;
+}
+
+// a color index as default
+static bool
+rt_is_default_color (const Dwg_Color *restrict color, const BITCODE_BS index)
+{
+  switch (color->rgb >> 24)
+    {
+    case 0:
+      return color->index == index;
+    case 0xc1:
+      return index == 0;
+    case 0xc3:
+      return (color->rgb & 0xff) == index;
+    default:
+      return false;
+    }
+}
+
+static bool
+rb_is_string (const Dwg_Resbuf *restrict rb, const short type,
+              const char *restrict str)
+{
+  if (!rb || rb->type != type)
+    return false;
+  if (rb->value.str.is_tu)
+    return rb->value.str.u.wdata && bit_eq_TU (str, rb->value.str.u.wdata);
+  return rb->value.str.u.data && strEQ (rb->value.str.u.data, str);
+}
+
+// The value after the 102 of the section.
+static const Dwg_Resbuf *
+rt_section (const Dwg_Resbuf *restrict rb, const char *restrict name)
+{
+  for (; rb; rb = rb->nextrb)
+    if (rb_is_string (rb, 102, name))
+      return rb->nextrb;
+  return NULL;
+}
+
+static void
+rt_xrecord_section (Dwg_Object_XRECORD *restrict xrec,
+                    const char *restrict name)
+{
+  dwg_add_XRECORD_string (xrec, 102, (BITCODE_BS)strlen (name), name);
+}
+
+// The data of the ACAD_XREC_ROUNDTRIP XRECORD of the extension dictionary.
+static const Dwg_Resbuf *
+rt_roundtrip_data (Dwg_Data *restrict dwg, const BITCODE_H xdic)
+{
+  Dwg_Object *xrec
+      = xdic && xdic->absolute_ref
+            ? rt_dict_item (dwg, xdic->absolute_ref, "ACAD_XREC_ROUNDTRIP")
+            : NULL;
+  if (!xrec || xrec->fixedtype != DWG_TYPE_XRECORD || !xrec->tio.object
+      || !xrec->tio.object->tio.XRECORD)
+    return NULL;
+  return xrec->tio.object->tio.XRECORD->xdata;
+}
+
+// A new ACAD_XREC_ROUNDTRIP XRECORD in the extension dictionary, which is
+// added when missing. NULL when the object has one.
+static Dwg_Object_XRECORD *
+rt_roundtrip_xrecord (Dwg_Data *restrict dwg, const BITCODE_BL oindex)
+{
+  Dwg_Object *obj = &dwg->object[oindex];
+  const bool is_ent = obj->supertype == DWG_SUPERTYPE_ENTITY;
+  const BITCODE_RLL owner = obj->handle.value;
+  BITCODE_H xdic = is_ent ? obj->tio.entity->xdicobjhandle
+                          : obj->tio.object->xdicobjhandle;
+  Dwg_Object *xobj = xdic && xdic->absolute_ref
+                         ? dwg_resolve_handle (dwg, xdic->absolute_ref)
+                         : NULL;
+  Dwg_Object_DICTIONARY *dict;
+  if (xobj && xobj->fixedtype == DWG_TYPE_DICTIONARY)
+    {
+      if (rt_dict_item (dwg, xobj->handle.value, "ACAD_XREC_ROUNDTRIP"))
+        return NULL;
+      dict = xobj->tio.object->tio.DICTIONARY;
+    }
+  else
+    {
+      int error;
+      BITCODE_H ref;
+      dict = dwg_add_DICTIONARY (dwg, NULL, NULL, 0);
+      xobj = dict ? dwg_obj_generic_to_object (dict, &error) : NULL;
+      if (!xobj)
+        return NULL;
+      rt_owner (dwg, xobj, owner, false);
+      dict->is_hardowner = 1;
+      dict->cloning = 1;
+      ref = dwg_add_handleref (dwg, 3, xobj->handle.value, NULL);
+      // the objects may have moved
+      obj = &dwg->object[oindex];
+      if (is_ent)
+        {
+          obj->tio.entity->xdicobjhandle = ref;
+          obj->tio.entity->is_xdic_missing = 0;
+        }
+      else
+        {
+          obj->tio.object->xdicobjhandle = ref;
+          obj->tio.object->is_xdic_missing = 0;
+        }
+    }
+  return rt_xrecord (dwg, dict, "ACAD_XREC_ROUNDTRIP");
+}
+
+// The XRECORD of the variable, and the dictionary when missing.
+static Dwg_Object_XRECORD *
+header_vars_xrecord (Dwg_Data *restrict dwg,
+                     Dwg_Object_DICTIONARY *restrict *restrict dictp,
+                     const BITCODE_RLL nodref, const char *restrict name)
+{
+  if (!*dictp)
+    {
+      int error;
+      Dwg_Object *obj, *nod;
+      Dwg_Object_DICTIONARY *dict = dwg_add_DICTIONARY (dwg, NULL, NULL, 0);
+      obj = dict ? dwg_obj_generic_to_object (dict, &error) : NULL;
+      nod = dwg_resolve_handle (dwg, nodref);
+      if (!obj || !nod)
+        return NULL;
+      rt_owner (dwg, obj, nodref, true);
+      dict->cloning = 1;
+      dwg_add_DICTIONARY_item (nod->tio.object->tio.DICTIONARY,
+                               "ACAD_2007HEADERVARS_RT", obj->handle.value);
+      *dictp = dict;
+    }
+  return rt_xrecord (dwg, *dictp, name);
+}
+
+// The ACAD_2007HEADERVARS_RT dictionary of the variables not at their
+// defaults.
+static void
+header_vars_to_xrecords (Dwg_Data *restrict dwg)
+{
+  Dwg_Header_Variables *hv = &dwg->header_vars;
+  Dwg_Object *nod = rt_nod (dwg);
+  Dwg_Object_DICTIONARY *dict = NULL;
+  Dwg_Object_XRECORD *xrec;
+  BITCODE_RLL nodref;
+  if (!nod || nod->fixedtype != DWG_TYPE_DICTIONARY
+      || rt_nod_item (dwg, "ACAD_2007HEADERVARS_RT"))
+    return;
+  nodref = nod->handle.value;
+#define VAR_TO_XRECORD(name, dxf, vtype, def)                                 \
+  if (!RT_IS_DEFAULT_##vtype (hv->name, def)                                  \
+      && (xrec = header_vars_xrecord (dwg, &dict, nodref, #name)))            \
+    {                                                                         \
+      RT_ADD_##vtype (xrec, dxf, hv->name);                                   \
+      rt_xdata_size (xrec);                                                   \
+      LOG_TRACE ("Add ACAD_2007HEADERVARS_RT %s\n", #name);                   \
+    }
+  HEADER_VARS_RT (VAR_TO_XRECORD)
+#undef VAR_TO_XRECORD
+}
+
+// The r2007+ variables from the current DIMSTYLE and from the
+// ACAD_2007HEADERVARS_RT dictionary, else their defaults.
+static void
+xrecords_to_header_vars (Dwg_Data *restrict dwg)
+{
+  Dwg_Header_Variables *hv = &dwg->header_vars;
+  Dwg_Object *obj = hv->DIMSTYLE ? dwg_ref_object (dwg, hv->DIMSTYLE) : NULL;
+  Dwg_Object_DICTIONARY *_obj;
+  BITCODE_RLL vs;
+  if (obj && obj->fixedtype == DWG_TYPE_DIMSTYLE && obj->tio.object
+      && obj->tio.object->tio.DIMSTYLE)
+    {
+      const Dwg_Object_DIMSTYLE *ds = obj->tio.object->tio.DIMSTYLE;
+      hv->DIMFXL = ds->DIMFXL;
+      hv->DIMJOGANG = ds->DIMJOGANG;
+      hv->DIMTFILL = ds->DIMTFILL;
+      hv->DIMTFILLCLR = ds->DIMTFILLCLR;
+#define DIMSTYLE_REF(field)                                                   \
+  hv->field = ds->field && ds->field->absolute_ref                            \
+                  ? dwg_add_handleref (dwg, 5, ds->field->absolute_ref, NULL) \
+                  : NULL
+      DIMSTYLE_REF (DIMLTYPE);
+      DIMSTYLE_REF (DIMLTEX1);
+      DIMSTYLE_REF (DIMLTEX2);
+#undef DIMSTYLE_REF
+    }
+  if (hv->DIMFXL == 0.0)
+    hv->DIMFXL = 1.0;
+  if (hv->DIMJOGANG == 0.0)
+    hv->DIMJOGANG = DSTYLE_DEFAULT_JOGANG;
+  if (!hv->INTERFERECOLOR.index && !hv->INTERFERECOLOR.rgb)
+    {
+      hv->INTERFERECOLOR.index = 1;
+      hv->INTERFERECOLOR.method = (Dwg_Color_Method)0xc3;
+      hv->INTERFERECOLOR.rgb = 0xc3000001;
+    }
+  if (!hv->INTERFEREOBJVS && (vs = rt_visualstyle (dwg, "Realistic")))
+    hv->INTERFEREOBJVS = dwg_add_handleref (dwg, 5, vs, NULL);
+  if (!hv->INTERFEREVPVS && (vs = rt_visualstyle (dwg, "Wireframe")))
+    hv->INTERFEREVPVS = dwg_add_handleref (dwg, 5, vs, NULL);
+
+  obj = rt_nod_item (dwg, "ACAD_2007HEADERVARS_RT");
+  if (!obj || obj->fixedtype != DWG_TYPE_DICTIONARY || !obj->tio.object
+      || !(_obj = obj->tio.object->tio.DICTIONARY) || !_obj->texts
+      || !_obj->itemhandles)
+    return;
+  for (BITCODE_BL i = 0; i < _obj->numitems; i++)
+    {
+      Dwg_Object *xrec = _obj->itemhandles[i]
+                             ? dwg_ref_object (dwg, _obj->itemhandles[i])
+                             : NULL;
+      const Dwg_Resbuf *rb;
+      if (!xrec || xrec->fixedtype != DWG_TYPE_XRECORD || !xrec->tio.object
+          || !xrec->tio.object->tio.XRECORD || !_obj->texts[i]
+          || !(rb = xrec->tio.object->tio.XRECORD->xdata))
+        continue;
+#define VAR_FROM_XRECORD(name, dxf, vtype, def)                               \
+  if (bit_eq_T (_obj->texts[i], #name) && rb->type == dxf)                    \
+    {                                                                         \
+      RT_SET_##vtype (hv->name, rb);                                          \
+      LOG_TRACE ("ACAD_2007HEADERVARS_RT %s\n", #name);          \
+    }
+      HEADER_VARS_RT (VAR_FROM_XRECORD)
+#undef VAR_FROM_XRECORD
+    }
+}
+
+static void
+plotsettings_to_xrecord (Dwg_Data *restrict dwg, const BITCODE_BL oindex)
+{
+  Dwg_Object_XRECORD *xrec = rt_roundtrip_xrecord (dwg, oindex);
+  Dwg_Object *obj = &dwg->object[oindex]; // may have moved
+  Dwg_Object_PLOTSETTINGS *_obj;
+  if (!xrec)
+    return;
+  _obj = obj->fixedtype == DWG_TYPE_LAYOUT
+             ? &obj->tio.object->tio.LAYOUT->plotsettings
+             : obj->tio.object->tio.PLOTSETTINGS;
+  PLOTSETTINGS_RT (SECTION_TO_XRECORD)
+  rt_xdata_size (xrec);
+}
+
+static void
+xrecord_to_plotsettings (Dwg_Data *restrict dwg, Dwg_Object *restrict obj)
+{
+  Dwg_Object_PLOTSETTINGS *_obj
+      = obj->fixedtype == DWG_TYPE_LAYOUT
+            ? &obj->tio.object->tio.LAYOUT->plotsettings
+            : obj->tio.object->tio.PLOTSETTINGS;
+  const Dwg_Resbuf *rb
+      = rt_roundtrip_data (dwg, obj->tio.object->xdicobjhandle);
+  const Dwg_Resbuf *v;
+  PLOTSETTINGS_RT (SECTION_FROM_XRECORD)
+}
+
+// a*cad's DXF has only the SHADEPLOT.
+static void
+viewport_to_xrecord (Dwg_Data *restrict dwg, const BITCODE_BL oindex,
+                     const Dwg_Version_Type from_version,
+                     const Dwg_Version_Type version, const bool dxf)
+{
+  Dwg_Object_XRECORD *xrec = rt_roundtrip_xrecord (dwg, oindex);
+  const Dwg_Object_Entity *ent = dwg->object[oindex].tio.entity;
+  Dwg_Entity_VIEWPORT *_obj = ent->tio.VIEWPORT;
+  if (!xrec)
+    return;
+  if (version < R_2004)
+    {
+      rt_xrecord_section (xrec, "SHADEPLOT");
+      dwg_add_XRECORD_int16 (xrec, 70, _obj->shadeplot_mode);
+    }
+  if (from_version >= R_2007 && !dxf)
+    {
+      // else in the RTVisualStyle EED
+      if (_obj->visualstyle && _obj->visualstyle->absolute_ref
+          && !(ent->has_full_visualstyle && ent->full_visualstyle
+               && ent->full_visualstyle->absolute_ref))
+        {
+          rt_xrecord_section (xrec, "VISUALSTYLE");
+          rt_add_XRECORD_handle (xrec, 340, _obj->visualstyle);
+        }
+      rt_xrecord_section (xrec, "GRIDDISPLAY");
+      dwg_add_XRECORD_int16 (xrec, 70, (_obj->status_flag >> 18) & 0xf);
+      VIEWPORT_RT (SECTION_TO_XRECORD)
+    }
+  rt_xdata_size (xrec);
+}
+
+// Without the data: the visual style of the entity or 2dWireframe, and the
+// ambient color 250, as a*cad.
+static void
+xrecord_to_viewport (Dwg_Data *restrict dwg, Dwg_Object *restrict obj)
+{
+  Dwg_Object_Entity *ent = obj->tio.entity;
+  Dwg_Entity_VIEWPORT *_obj = ent->tio.VIEWPORT;
+  const Dwg_Resbuf *rb = rt_roundtrip_data (dwg, ent->xdicobjhandle);
+  const Dwg_Resbuf *v;
+  SECTION_FROM_XRECORD ("SHADEPLOT", 70, int16, shadeplot_mode)
+  SECTION_FROM_XRECORD ("VISUALSTYLE", 340, handle, visualstyle)
+  VIEWPORT_RT (SECTION_FROM_XRECORD)
+  if (!_obj->visualstyle)
+    {
+      const BITCODE_RLL vs = ent->has_full_visualstyle && ent->full_visualstyle
+                                 ? ent->full_visualstyle->absolute_ref
+                                 : rt_visualstyle (dwg, "2dWireframe");
+      if (vs)
+        _obj->visualstyle = dwg_add_handleref (dwg, 5, vs, NULL);
+    }
+  if (!_obj->ambient_color.index && !_obj->ambient_color.rgb)
+    {
+      _obj->ambient_color.index = 250;
+      _obj->ambient_color.rgb = 0xc2333333;
+      _obj->ambient_color.method = (Dwg_Color_Method)0xc2;
+    }
+}
+
+// The context data with the columns of an annotative MTEXT.
+static const Dwg_Object_MTEXTOBJECTCONTEXTDATA *
+rt_mtext_context (Dwg_Data *restrict dwg, const BITCODE_H xdic)
+{
+  Dwg_Object *mgr, *scales;
+  Dwg_Object_DICTIONARY *_obj;
+  if (!xdic || !xdic->absolute_ref)
+    return NULL;
+  mgr = rt_dict_item (dwg, xdic->absolute_ref, "AcDbContextDataManager");
+  scales = mgr ? rt_dict_item (dwg, mgr->handle.value, "ACDB_ANNOTATIONSCALES")
+               : NULL;
+  if (!scales || scales->fixedtype != DWG_TYPE_DICTIONARY
+      || !(_obj = scales->tio.object->tio.DICTIONARY) || !_obj->itemhandles)
+    return NULL;
+  for (BITCODE_BL i = 0; i < _obj->numitems; i++)
+    {
+      Dwg_Object *o
+          = _obj->itemhandles[i]
+                ? dwg_resolve_handle (dwg, _obj->itemhandles[i]->absolute_ref)
+                : NULL;
+      if (o && o->fixedtype == DWG_TYPE_MTEXTOBJECTCONTEXTDATA
+          && o->tio.object->tio.MTEXTOBJECTCONTEXTDATA
+          && o->tio.object->tio.MTEXTOBJECTCONTEXTDATA->is_default)
+        return o->tio.object->tio.MTEXTOBJECTCONTEXTDATA;
+    }
+  return NULL;
+}
+
+/* The r2018 MTEXT columns as ACAD EED: 1000 ACAD_MTEXT_COLUMN_INFO_BEGIN,
+   pairs of a 1070 group code and its value, the heights after the 50,
+   1000 ACAD_MTEXT_COLUMN_INFO_END. The MTEXT is then in the
+   ACDB_RECOMPOSE_DATA list. */
+static bool
+mtext_columns_to_eed (Dwg_Data *restrict dwg, const BITCODE_BL oindex,
+                      const BITCODE_RLL acad)
+{
+  Dwg_Object_Entity *ent = dwg->object[oindex].tio.entity;
+  Dwg_Entity_MTEXT *_obj = ent->tio.MTEXT;
+  const Dwg_Object_MTEXTOBJECTCONTEXTDATA *cd;
+  const BITCODE_RS cp = dwg->header.codepage;
+  BITCODE_BL type, count, num_heights, n = 0;
+  BITCODE_BD width, gutter, *heights;
+  BITCODE_B auto_height, flow_reversed;
+  Dwg_Eed *eed;
+  if (_obj->is_not_annotative)
+    {
+      type = _obj->column_type;
+      count = type == 1 ? _obj->numfragments : _obj->num_column_heights;
+      num_heights = _obj->num_column_heights;
+      heights = _obj->column_heights;
+      width = _obj->column_width;
+      gutter = _obj->gutter;
+      auto_height = _obj->auto_height;
+      flow_reversed = _obj->flow_reversed;
+    }
+  else if ((cd = rt_mtext_context (dwg, ent->xdicobjhandle)))
+    {
+      type = cd->column_type;
+      count = cd->num_column_heights;
+      num_heights = type == 2 ? cd->num_column_heights : 0;
+      heights = cd->column_heights;
+      width = cd->column_width;
+      gutter = cd->gutter;
+      auto_height = cd->auto_height;
+      flow_reversed = cd->flow_reversed;
+    }
+  else
+    return false;
+  if (!type
+      || eed_has_string (ent->eed, ent->num_eed, acad,
+                         "ACAD_MTEXT_COLUMN_INFO_BEGIN"))
+    return false;
+  if (!heights)
+    num_heights = 0;
+  eed = eed_insert (&ent->eed, &ent->num_eed, acad, 16 + num_heights);
+  if (!eed)
+    return false;
+  EED_ADD (0, "ACAD_MTEXT_COLUMN_INFO_BEGIN", cp);
+  EED_ADD_PAIR (75, 70, type);
+  EED_ADD_PAIR (79, 70, auto_height);
+  EED_ADD_PAIR (76, 70, count);
+  EED_ADD_PAIR (78, 70, flow_reversed);
+  EED_ADD_PAIR (48, 40, width);
+  EED_ADD_PAIR (49, 40, gutter);
+  EED_ADD_PAIR (50, 70, num_heights);
+  // a negative height is the extents height, a*cad writes 0
+  for (BITCODE_BL i = 0; i < num_heights; i++)
+    EED_ADD (40, heights[i] < 0.0 ? 0.0 : heights[i]);
+  EED_ADD (0, "ACAD_MTEXT_COLUMN_INFO_END", cp);
+  LOG_TRACE ("Add MTEXT " FORMAT_RLLx " columns EED\n",
+             dwg->object[oindex].handle.value);
+  return true;
+}
+
+// Before r2010 a*cad writes the AcadAnnotative flag of an annotative entity
+// as 0: 1000 AnnotativeData, 1002 {, 1070 1, 1070 the flag, 1002 }.
+static bool
+rt_is_annotative (const Dwg_Object_Entity *restrict ent,
+                  const BITCODE_RLL annotative,
+                  const Dwg_Version_Type from_version)
+{
+  BITCODE_RLL app = 0;
+  int n = 0;
+  for (BITCODE_BL i = 0; annotative && i < ent->num_eed; i++)
+    {
+      const Dwg_Eed_Data *data = ent->eed[i].data;
+      if (ent->eed[i].size)
+        app = ent->eed[i].handle.value;
+      if (app == annotative && data && data->code == 70 && ++n == 2)
+        return data->u.eed_70.rs != 0 || from_version < R_2010;
+    }
+  return false;
+}
+
+static void
+eed_to_mtext_columns (Dwg_Object *restrict obj, const BITCODE_RLL acad,
+                      const BITCODE_RLL annotative,
+                      const Dwg_Version_Type from_version)
+{
+  Dwg_Object_Entity *ent = obj->tio.entity;
+  Dwg_Entity_MTEXT *_obj = ent->tio.MTEXT;
+  BITCODE_BL start = 0, begin = 0, end = 0, count = 0, num_heights = 0;
+  short code = 0;
+  for (BITCODE_BL i = 0; i < ent->num_eed; i++)
+    {
+      const Dwg_Eed_Data *data = ent->eed[i].data;
+      if (ent->eed[i].size)
+        start = i;
+      if (ent->eed[start].handle.value != acad || !data)
+        continue;
+      if (!begin)
+        {
+          if (eed_is_string (data, "ACAD_MTEXT_COLUMN_INFO_BEGIN"))
+            begin = i + 1;
+          continue;
+        }
+      if (eed_is_string (data, "ACAD_MTEXT_COLUMN_INFO_END"))
+        {
+          end = i + 1;
+          break;
+        }
+      if (code == 50 && data->code == 40)
+        {
+          if (_obj->column_heights && num_heights < _obj->num_column_heights)
+            _obj->column_heights[num_heights++] = data->u.eed_40.real;
+          continue;
+        }
+      if (data->code == 70 && !code)
+        {
+          code = (short)data->u.eed_70.rs;
+          continue;
+        }
+      switch (code)
+        {
+        case 75:
+          _obj->column_type = data->u.eed_70.rs;
+          break;
+        case 76:
+          count = data->u.eed_70.rs;
+          break;
+        case 78:
+          _obj->flow_reversed = data->u.eed_70.rs ? 1 : 0;
+          break;
+        case 79:
+          _obj->auto_height = data->u.eed_70.rs ? 1 : 0;
+          break;
+        case 48:
+          _obj->column_width = data->u.eed_40.real;
+          break;
+        case 49:
+          _obj->gutter = data->u.eed_40.real;
+          break;
+        case 50:
+          free (_obj->column_heights);
+          _obj->num_column_heights = data->u.eed_70.rs;
+          _obj->column_heights
+              = _obj->num_column_heights
+                    ? (BITCODE_BD *)calloc (_obj->num_column_heights,
+                                            sizeof (BITCODE_BD))
+                    : NULL;
+          if (!_obj->column_heights)
+            _obj->num_column_heights = 0;
+          continue; // the heights follow
+        default:
+          break;
+        }
+      code = 0;
+    }
+  if (!end)
+    return;
+  eed_remove (&ent->eed, &ent->num_eed, start, begin - 1, end);
+  if (!_obj->column_type)
+    return;
+  if (_obj->column_type == 1)
+    _obj->numfragments = count;
+  LOG_TRACE ("MTEXT " FORMAT_RLLx " columns EED => column_type %u\n",
+             obj->handle.value, (unsigned)_obj->column_type);
+  // the columns of an annotative MTEXT are in its context data
+  if (rt_is_annotative (ent, annotative, from_version))
+    return;
+  _obj->is_not_annotative = 1;
+  _obj->default_flag = 1;
+}
+
+// The ACDB_RECOMPOSE_DATA XRECORD: 90 1, then a 330 for each object to
+// restore from its round-trip data.
+static void
+recompose_to_xrecord (Dwg_Data *restrict dwg,
+                      const BITCODE_RLL *restrict handles, const BITCODE_BL n)
+{
+  Dwg_Object *obj = rt_nod_item (dwg, "ACDB_RECOMPOSE_DATA");
+  Dwg_Object_XRECORD *xrec;
+  if (!n)
+    return;
+  if (obj)
+    {
+      if (obj->fixedtype != DWG_TYPE_XRECORD || !obj->tio.object)
+        return;
+      xrec = obj->tio.object->tio.XRECORD;
+    }
+  else
+    {
+      Dwg_Object *nod = rt_nod (dwg);
+      if (!nod || nod->fixedtype != DWG_TYPE_DICTIONARY)
+        return;
+      xrec = rt_xrecord (dwg, nod->tio.object->tio.DICTIONARY,
+                         "ACDB_RECOMPOSE_DATA");
+      if (!xrec)
+        return;
+      dwg_add_XRECORD_int32 (xrec, 90, 1);
+    }
+  for (BITCODE_BL i = 0; i < n; i++)
+    {
+      Dwg_Handle h = { 0 };
+      h.value = handles[i];
+      dwg_add_XRECORD_handle (xrec, 330, h);
+    }
+  rt_xdata_size (xrec);
+}
+
+static const Dwg_Resbuf *
+rt_recompose_data (Dwg_Data *restrict dwg)
+{
+  Dwg_Object *obj = rt_nod_item (dwg, "ACDB_RECOMPOSE_DATA");
+  if (!obj || obj->fixedtype != DWG_TYPE_XRECORD || !obj->tio.object
+      || !obj->tio.object->tio.XRECORD)
+    return NULL;
+  return obj->tio.object->tio.XRECORD->xdata;
+}
+
+static bool
+rt_is_listed (const Dwg_Resbuf *restrict rb, const BITCODE_RLL handle)
+{
+  for (; rb; rb = rb->nextrb)
+    if (rb->type == 330 && rb->value.absref == handle)
+      return true;
+  return false;
+}
+
+/* The ACAD EED of the r2004+ true color, the r2007+ material and the r2010+
+   visual style of an entity: 1000 RTTcAl, 1070 the color flags and index,
+   1071 the rgb, 1000 the color name; 1000 RTMaterial, 1005 the material;
+   1000 RTVisualStyle, 1005 the visual style. a*cad's DXF has none. */
+static void
+entity_vars_to_eed (Dwg_Data *restrict dwg, Dwg_Object_Entity *restrict ent,
+                    const BITCODE_RLL acad,
+                    const Dwg_Version_Type from_version,
+                    const Dwg_Version_Type version)
+{
+  const BITCODE_RS cp = dwg->header.codepage;
+  const bool color
+      = version < R_2004 && from_version >= R_2004
+        && (ent->color.flag & 0xc0) == 0x80
+        && !eed_has_string (ent->eed, ent->num_eed, acad, "RTTcAl");
+  const bool material
+      = version < R_2007 && from_version >= R_2007 && ent->material_flags == 3
+        && ent->material && ent->material->absolute_ref
+        && !eed_has_string (ent->eed, ent->num_eed, acad, "RTMaterial");
+  const bool visualstyle
+      = version < R_2010 && from_version >= R_2010 && ent->has_full_visualstyle
+        && ent->full_visualstyle && ent->full_visualstyle->absolute_ref
+        && !eed_has_string (ent->eed, ent->num_eed, acad, "RTVisualStyle");
+  BITCODE_BL n = 0;
+  Dwg_Eed *eed;
+  if (!color && !material && !visualstyle)
+    return;
+  eed = eed_insert (&ent->eed, &ent->num_eed, acad,
+                    (color ? 4 : 0) + (material ? 2 : 0)
+                        + (visualstyle ? 2 : 0));
+  if (!eed)
+    return;
+  if (color)
+    {
+      EED_ADD (0, "RTTcAl", cp);
+      EED_ADD (70, (ent->color.index & 0x1ff) | (ent->color.flag << 8));
+      EED_ADD (71, ent->color.rgb);
+      EED_ADD (0, "$$NoName$$", cp);
+    }
+  if (material)
+    {
+      EED_ADD (0, "RTMaterial", cp);
+      EED_ADD (5, ent->material->absolute_ref);
+    }
+  if (visualstyle)
+    {
+      EED_ADD (0, "RTVisualStyle", cp);
+      EED_ADD (5, ent->full_visualstyle->absolute_ref);
+    }
+}
+
+static void
+eed_to_entity_vars (Dwg_Data *restrict dwg, Dwg_Object_Entity *restrict ent,
+                    const BITCODE_RLL acad,
+                    const Dwg_Version_Type from_version,
+                    const Dwg_Version_Type version)
+{
+  BITCODE_BL start = 0, i = 0;
+  while (i < ent->num_eed)
+    {
+      const Dwg_Eed_Data *data = ent->eed[i].data, *v, *w;
+      BITCODE_BL n = 0;
+      if (ent->eed[i].size)
+        start = i;
+      if (ent->eed[start].handle.value != acad || !data || data->code != 0)
+        {
+          i++;
+          continue;
+        }
+      if (from_version < R_2004 && version >= R_2004
+          && eed_is_string (data, "RTTcAl")
+          && (v = eed_next (ent->eed, ent->num_eed, i, 70))
+          && (w = eed_next (ent->eed, ent->num_eed, i + 1, 71))
+          && v->u.eed_70.rs & 0x8000)
+        {
+          ent->color.index = v->u.eed_70.rs & 0x1ff;
+          ent->color.flag = 0x80;
+          ent->color.rgb = w->u.eed_71.rl;
+          ent->color.method = (Dwg_Color_Method)(ent->color.rgb >> 24);
+          n = 3;
+          // the color name
+          v = eed_next (ent->eed, ent->num_eed, i + 2, 0);
+          if (v && !eed_is_string (v, "RTMaterial")
+              && !eed_is_string (v, "RTVisualStyle"))
+            n = 4;
+        }
+      else if (from_version < R_2007 && version >= R_2007
+               && eed_is_string (data, "RTMaterial")
+               && (v = eed_next (ent->eed, ent->num_eed, i, 5))
+               && v->u.eed_5.entity)
+        {
+          ent->material_flags = 3;
+          ent->material = dwg_add_handleref (dwg, 5, v->u.eed_5.entity, NULL);
+          n = 2;
+        }
+      else if (from_version < R_2010 && version >= R_2010
+               && eed_is_string (data, "RTVisualStyle")
+               && (v = eed_next (ent->eed, ent->num_eed, i, 5))
+               && v->u.eed_5.entity)
+        {
+          ent->has_full_visualstyle = 1;
+          ent->full_visualstyle
+              = dwg_add_handleref (dwg, 5, v->u.eed_5.entity, NULL);
+          n = 2;
+        }
+      if (n)
+        eed_remove (&ent->eed, &ent->num_eed, start, i, i + n);
+      else
+        i++;
+    }
+}
+
+static void
+roundtrip_down (Dwg_Data *restrict dwg, const Dwg_Version_Type from_version,
+                const Dwg_Version_Type version, const bool dxf)
+{
+  const BITCODE_BL num_objects = dwg->num_objects;
+  BITCODE_RLL acad = 0;
+  BITCODE_RLL *recompose = NULL;
+  BITCODE_BL num_recompose = 0;
+  if (version < R_2007 && from_version >= R_2007)
+    header_vars_to_xrecords (dwg);
+  // may move the objects
+  if (from_version >= R_2018 || (from_version >= R_2004 && !dxf))
+    acad = eed_appid_handle (dwg, "ACAD");
+  // not the objects added here
+  for (BITCODE_BL i = 0; i < num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      if (obj->supertype == DWG_SUPERTYPE_ENTITY ? !obj->tio.entity
+                                                 : !obj->tio.object)
+        continue;
+      if (obj->supertype == DWG_SUPERTYPE_ENTITY && acad && !dxf
+          && version < R_2010)
+        entity_vars_to_eed (dwg, obj->tio.entity, acad, from_version, version);
+      switch (obj->fixedtype)
+        {
+        case DWG_TYPE_MTEXT:
+          if (from_version >= R_2018 && acad && obj->tio.entity->tio.MTEXT
+              && mtext_columns_to_eed (dwg, i, acad))
+            {
+              BITCODE_RLL *r = (BITCODE_RLL *)realloc (
+                  recompose, (num_recompose + 1) * sizeof (BITCODE_RLL));
+              if (r)
+                {
+                  recompose = r;
+                  recompose[num_recompose++] = dwg->object[i].handle.value;
+                }
+            }
+          break;
+        case DWG_TYPE_LAYOUT:
+        case DWG_TYPE_PLOTSETTINGS:
+          if (version < R_2004 && from_version >= R_2004
+              && obj->tio.object->tio.LAYOUT)
+            plotsettings_to_xrecord (dwg, i);
+          break;
+        case DWG_TYPE_VIEWPORT:
+          if ((version < R_2004 ? from_version >= R_2004
+                                : from_version >= R_2007 && !dxf)
+              && version < R_2007 && obj->tio.entity->tio.VIEWPORT)
+            viewport_to_xrecord (dwg, i, from_version, version, dxf);
+          break;
+        default:
+          break;
+        }
+    }
+  recompose_to_xrecord (dwg, recompose, num_recompose);
+  free (recompose);
+}
+
+static void
+roundtrip_up (Dwg_Data *restrict dwg, const Dwg_Version_Type from_version,
+              const Dwg_Version_Type version)
+{
+  BITCODE_H ref = dwg_find_tablehandle_silent (dwg, "ACAD", "APPID");
+  const BITCODE_RLL acad = ref ? ref->absolute_ref : 0;
+  const Dwg_Resbuf *recompose
+      = version >= R_2018 ? rt_recompose_data (dwg) : NULL;
+  BITCODE_RLL annotative;
+  ref = dwg_find_tablehandle_silent (dwg, "AcadAnnotative", "APPID");
+  annotative = ref ? ref->absolute_ref : 0;
+  for (BITCODE_BL i = 0; i < dwg->num_objects; i++)
+    {
+      Dwg_Object *obj = &dwg->object[i];
+      if (obj->supertype == DWG_SUPERTYPE_ENTITY ? !obj->tio.entity
+                                                 : !obj->tio.object)
+        continue;
+      if (obj->supertype == DWG_SUPERTYPE_ENTITY && acad
+          && from_version < R_2010)
+        eed_to_entity_vars (dwg, obj->tio.entity, acad, from_version, version);
+      switch (obj->fixedtype)
+        {
+        case DWG_TYPE_MTEXT:
+          if (recompose && acad && obj->tio.entity->tio.MTEXT
+              && !obj->tio.entity->tio.MTEXT->column_type
+              && rt_is_listed (recompose, obj->handle.value))
+            eed_to_mtext_columns (obj, acad, annotative, from_version);
+          break;
+        case DWG_TYPE_LAYOUT:
+        case DWG_TYPE_PLOTSETTINGS:
+          if (from_version < R_2004 && version >= R_2004
+              && obj->tio.object->tio.LAYOUT)
+            xrecord_to_plotsettings (dwg, obj);
+          break;
+        case DWG_TYPE_VIEWPORT:
+          if (from_version < R_2007 && version >= R_2007
+              && obj->tio.entity->tio.VIEWPORT)
+            xrecord_to_viewport (dwg, obj);
+          break;
+        default:
+          break;
+        }
+    }
+  // after dwg_convert_DIMSTYLE_vars, for the current DIMSTYLE
+  if (from_version < R_2007 && version >= R_2007)
+    xrecords_to_header_vars (dwg);
+  // unresolved, the DXF writers need their obj
+  dwg->dirty_refs = 1;
+}
+
+/* The round-trip data of the fields r2000-r2013 have not, written when
+   saving down from a newer release, and read back into the fields, and
+   the EED removed, when saving up again. In place, as
+   dwg_convert_DIMSTYLE_vars, and after it. */
+void
+dwg_convert_roundtrip (Dwg_Data *restrict dwg,
+                       const Dwg_Version_Type from_version,
+                       const Dwg_Version_Type version, const bool dxf)
+{
+  if (from_version > version && version >= R_2000b && version < R_2018)
+    roundtrip_down (dwg, from_version, version, dxf);
+  else if (from_version < version && from_version >= R_13b1
+           && from_version < R_2018)
+    roundtrip_up (dwg, from_version, version);
 }
 
 // up or downconvert from/to 256/512 bytes

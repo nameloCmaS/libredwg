@@ -3508,6 +3508,8 @@ dwg_encode (Dwg_Data *restrict dwg, Bit_Chain *restrict dat)
   // the r2007+ DIMSTYLE fields and their r2000-r2004 EED (GH #223)
   dwg_convert_DIMSTYLE_vars (dwg, dwg->header.from_version,
                              dwg->header.version);
+  dwg_convert_roundtrip (dwg, dwg->header.from_version, dwg->header.version,
+                         false);
   /* VISUALSTYLE and SUN: their format changed in r2010, and a*cad 2018
      gives them the saved-by EED in every older release (r2000-r2013) */
   if (dwg_supports_eed (dwg)

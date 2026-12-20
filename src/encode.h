@@ -112,6 +112,9 @@ void dwg_convert_GEODATA (Dwg_Object_GEODATA *restrict o,
 void dwg_convert_DIMSTYLE_vars (Dwg_Data *restrict dwg,
                                 const Dwg_Version_Type from_version,
                                 const Dwg_Version_Type version);
+void dwg_convert_roundtrip (Dwg_Data *restrict dwg,
+                            const Dwg_Version_Type from_version,
+                            const Dwg_Version_Type version, const bool dxf);
 /* encode_acds.c: the r2013+ AcDs section, with the SAB data of the ACIS
    entities. No section if dat->byte stays 0. */
 int encode_acds (Dwg_Data *restrict dwg, Bit_Chain *restrict dat);
